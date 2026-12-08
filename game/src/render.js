@@ -256,8 +256,41 @@
       this.outCtx = this.outCv.getContext('2d');
       this.fxCv = document.createElement('canvas'); this.fxCv.width = 160; this.fxCv.height = 280;
       this.fxCtx = this.fxCv.getContext('2d');
+      // OVERDRIVE 1× 像素残影缓冲池（5 帧环形复用，零 GC）
+      this.ghostPool = [];
+      this.ghostCursor = 0;
+      this._ghostToneIdx = 0;
+      this._lastFrameMs = performance.now();
+      this.chromaT = 0;
+      for (let i = 0; i < 5; i++) {
+        const cv = document.createElement('canvas'); cv.width = 160; cv.height = 240;
+        this.ghostPool.push({ cv, ctx: cv.getContext('2d'), wx: 0, wy: 0, wz: 0, ox: 80, oy: 194, age: 0, life: 0.22, active: false });
+      }
       this.resize();
       window.addEventListener('resize', () => this.resize());
+    },
+    clearGhosts() {
+      if (!this.ghostPool) return;
+      for (let i = 0; i < this.ghostPool.length; i++) this.ghostPool[i].active = false;
+    },
+    pushGhost(m) {
+      if (!this.ghostPool || !this.monCv || !m) return;
+      const g = this.ghostPool[this.ghostCursor];
+      this.ghostCursor = (this.ghostCursor + 1) % this.ghostPool.length;
+      const gc = g.ctx, CW = this.monCv.width, CH = this.monCv.height;
+      gc.setTransform(1, 0, 0, 1, 0, 0);
+      gc.globalCompositeOperation = 'source-over';
+      gc.clearRect(0, 0, CW, CH);
+      gc.imageSmoothingEnabled = false;
+      gc.drawImage(this.monCv, 0, 0);
+      gc.globalCompositeOperation = 'source-in';
+      this._ghostToneIdx = (this._ghostToneIdx + 1) & 1;
+      gc.fillStyle = this._ghostToneIdx ? '#ff5d26' : '#ffbe3d';
+      gc.fillRect(0, 0, CW, CH);
+      gc.globalCompositeOperation = 'source-over';
+      g.wx = m.x; g.wy = m.y; g.wz = m.z || 0;
+      g.ox = CW * 0.5; g.oy = CH - 46;
+      g.age = 0; g.life = 0.21; g.active = true;
     },
     clearCache() { cache.clear(); steadyFrames = 0; },
     cacheSize() { return cache.size; },
@@ -396,6 +429,18 @@
 
     frame() {
       const ctx = this.ctx, W = MG.World, th = this.theme;
+      const nowMs = performance.now();
+      const fdt = MG.clamp((nowMs - (this._lastFrameMs || nowMs)) * 0.001, 0.001, 0.06);
+      this._lastFrameMs = nowMs;
+      if (this.ghostPool) {
+        for (let i = 0; i < this.ghostPool.length; i++) {
+          const g = this.ghostPool[i];
+          if (g.active) {
+            g.age += fdt;
+            if (g.age >= g.life) g.active = false;
+          }
+        }
+      }
       this.draws = 0;
       if (Math.abs(Cam.angle - lastCamAng) > 1e-5 || CFG.squash !== lastSq || CFG.spacing !== lastSp || th.showToonOutline !== lastToonOut) {
         if (cache.size) cache.clear();
@@ -460,9 +505,12 @@
         ctx.globalAlpha = 1;
       }
 
-      // 视觉主题后处理（白天 / 黄昏 / 霓虹夜景 / 冬日雪景）—— 仅在游戏模式生效
+      // 天气时空昼夜系统后处理（若 MG.Sky 激活则走平滑 24h 光照+动态天气；否则兼容旧版离散主题）
+      const sky = MG.Sky && MG.Sky.active ? MG.Sky : null;
       const mode = MG.visualTheme || 'day';
-      if (mode === 'sunset') {
+      if (sky) {
+        sky.drawPostTint(ctx, Cam.W, Cam.H);
+      } else if (mode === 'sunset') {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
@@ -499,14 +547,42 @@
 
       MG.Particles.draw(ctx);
 
-      // 霓虹夜景自发光辉光（路灯/车灯/油罐警示/地标/火光，使用预烘焙径向光斑极省 CPU）
-      if (mode === 'night') this.drawNightGlows(ctx);
-      // 飘雪 / 樱花花瓣环境粒子（零分配屏幕空间绘制）
-      if (mode === 'snow') this.drawWeather(ctx, 'snow');
-      else if (W.infinite && m && W.biomeAt(m.x, m.y) === 'sakura' && mode !== 'night') this.drawWeather(ctx, 'sakura');
+      // 霓虹夜景自发光辉光（黄昏渐亮→深夜全亮→破晓渐隐）
+      const nightAmt = sky ? sky.nightFactor : (mode === 'night' ? 1 : 0);
+      if (nightAmt > 0.05) this.drawNightGlows(ctx, nightAmt);
+
+      // 动态天气（雨/雷暴/飘雪/时空流星/樱花花瓣）
+      const inSakura = !!(W.infinite && m && W.biomeAt && W.biomeAt(m.x, m.y) === 'sakura');
+      if (sky) {
+        sky.drawWeatherOverlay(ctx, Cam.W, Cam.H, inSakura);
+      } else if (mode === 'snow') {
+        this.drawWeather(ctx, 'snow');
+      } else if (inSakura && mode !== 'night') {
+        this.drawWeather(ctx, 'sakura');
+      }
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       if (th.onOverlay) th.onOverlay(ctx);
+
+      // OVERDRIVE 激活瞬间短暂色差冲击（0.42s 轻微像素偏移脉冲）
+      if (this.chromaT > 0) {
+        const u = MG.clamp(this.chromaT / 0.42, 0, 1);
+        this.chromaT = Math.max(0, this.chromaT - fdt);
+        const shift = Math.max(1, Math.round(2.5 * u));
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.17 * u;
+        ctx.drawImage(this.canvas, -shift, 0);
+        ctx.drawImage(this.canvas, shift, 1);
+        ctx.restore();
+      }
+
+      // OVERDRIVE 屏幕四周边缘能量脉动（不遮挡中央战场，最后 5 秒脉动提速！）
+      if (MG.overdriveActive && MG.OVERDRIVE && MG.OVERDRIVE.enabled) {
+        this.drawOverdriveEdge(ctx, nowMs);
+      }
+
       if (this.flashAlpha > 0.005) {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.fillStyle = this.flashColor || '#fff4b8';
@@ -515,6 +591,39 @@
         ctx.globalAlpha = 1;
         this.flashAlpha = Math.max(0, this.flashAlpha - 0.08);
       }
+    },
+
+    drawOverdriveEdge(ctx, nowMs) {
+      const W = Cam.W, H = Cam.H;
+      const G = MG.Game;
+      const last5 = !!(G && G.timed && G.timeLeft > 0 && G.timeLeft <= 5.05);
+      const pulse = 0.5 + 0.5 * Math.sin(nowMs * (last5 ? 0.018 : 0.0085));
+      const a0 = (last5 ? 0.24 : 0.15) + pulse * (last5 ? 0.16 : 0.10);
+      const band = Math.max(16, Math.round(Math.min(W, H) * 0.085));
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const cEdge = `rgba(255, 68, 24, ${a0.toFixed(3)})`;
+      const cZero = 'rgba(255, 68, 24, 0)';
+      let grd = ctx.createLinearGradient(0, 0, 0, band);
+      grd.addColorStop(0, cEdge); grd.addColorStop(1, cZero);
+      ctx.fillStyle = grd; ctx.fillRect(0, 0, W, band);
+      grd = ctx.createLinearGradient(0, H, 0, H - band);
+      grd.addColorStop(0, cEdge); grd.addColorStop(1, cZero);
+      ctx.fillStyle = grd; ctx.fillRect(0, H - band, W, band);
+      grd = ctx.createLinearGradient(0, 0, band, 0);
+      grd.addColorStop(0, cEdge); grd.addColorStop(1, cZero);
+      ctx.fillStyle = grd; ctx.fillRect(0, 0, band, H);
+      grd = ctx.createLinearGradient(W, 0, W - band, 0);
+      grd.addColorStop(0, cEdge); grd.addColorStop(1, cZero);
+      ctx.fillStyle = grd; ctx.fillRect(W - band, 0, band, H);
+      // 四角像素街机能量刻度条
+      ctx.fillStyle = `rgba(255, 212, 84, ${(0.35 + pulse * 0.35).toFixed(2)})`;
+      const cl = 10;
+      ctx.fillRect(2, 2, cl, 2); ctx.fillRect(2, 2, 2, cl);
+      ctx.fillRect(W - 2 - cl, 2, cl, 2); ctx.fillRect(W - 4, 2, 2, cl);
+      ctx.fillRect(2, H - 4, cl, 2); ctx.fillRect(2, H - 2 - cl, 2, cl);
+      ctx.fillRect(W - 2 - cl, H - 4, cl, 2); ctx.fillRect(W - 4, H - 2 - cl, 2, cl);
+      ctx.restore();
     },
 
     _glowSpr(col) {
@@ -536,7 +645,7 @@
       return gcv;
     },
 
-    drawNightGlows(ctx) {
+    drawNightGlows(ctx, alphaMul) {
       const items = this.items, t = performance.now() * 0.006;
       const gLamp = this._glowSpr('rgba(255,190,78,0.34)');
       const gWarm = this._glowSpr('rgba(255,196,86,0.46)');
@@ -548,6 +657,7 @@
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = MG.clamp(alphaMul == null ? 1 : alphaMul, 0, 1);
       const stamp = (spr, x, y, r) => ctx.drawImage(spr, Math.round(x - r), Math.round(y - r), Math.round(r * 2), Math.round(r * 2));
       for (let i = 0; i < items.length; i++) {
         const e = items[i];
@@ -677,10 +787,17 @@
       ctx.restore();
     },
 
-    // 怪兽：1x 离屏缓冲 + 3D pitch/roll/twist/squashY 二次动画 + 整体 1px 外轮廓
+    // 怪兽：1x 离屏缓冲 + 3D pitch/roll/twist/squashY 二次动画 + 整体 1px 外轮廓 + OVERDRIVE 背刺发光与像素残影
     drawMonster(ctx, m) {
       const mc = this.monCtx, oc = this.outCtx, th = this.theme;
       const CW = this.monCv.width, CH = this.monCv.height, OX = CW * 0.5, OY = CH - 46;
+      const od = !!(m.isOverdrive && m.isOverdrive());
+      const OD = MG.OVERDRIVE || {};
+      const spineGlow = od ? (OD.spineGlow ?? 1.0) : 0;
+      if (MG.MonsterStyle && MG.MonsterStyle.setOverdriveGlow) {
+        const pulse = spineGlow > 0.02 ? spineGlow * (0.82 + 0.28 * Math.sin(performance.now() * 0.015)) : 0;
+        MG.MonsterStyle.setOverdriveGlow(pulse);
+      }
       const st = m.currentStrip();
       const Q = CFG.squash, SP = CFG.spacing * (m.squashY || 1);
       const psi = m.turn - Cam.angle;
@@ -724,10 +841,44 @@
         } : null, Q, SP);
       }
 
+      // 先在怪兽本体后方绘制世界空间 1× 体素像素残影（由老到新叠绘）
+      const ghostStr = od ? (OD.afterimageStrength ?? 0.65) : 0;
+      if (ghostStr > 0.02 && this.ghostPool) {
+        const gt = { sx: 0, sy: 0, d: 0 };
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        for (let k = 0; k < this.ghostPool.length; k++) {
+          const idx = (this.ghostCursor + k) % this.ghostPool.length;
+          const g = this.ghostPool[idx];
+          if (!g.active) continue;
+          const fade = 1 - g.age / g.life;
+          if (fade <= 0.02) continue;
+          Cam.project(g.wx, g.wy, 0, gt);
+          const gx = Math.round(gt.sx - g.ox);
+          const gy = Math.round(gt.sy - g.oy - g.wz * CFG.spacing);
+          ctx.globalAlpha = MG.clamp(fade * 0.56 * ghostStr, 0, 0.85);
+          ctx.drawImage(g.cv, gx, gy);
+        }
+        ctx.restore();
+      }
+
       const x = Math.round(m._sx - OX + (m.tremorX || 0));
       const y = Math.round(m._sy - OY - m.z * CFG.spacing + (m.tremorY || 0));
+      // OVERDRIVE 背刺高温能量光晕（置于本体后层，衬托赤金发光背棘）
+      if (spineGlow > 0.08) {
+        const gHot = this._glowSpr('rgba(255,102,32,0.52)');
+        const r = Math.round((26 + Math.sin(performance.now() * 0.015) * 4) * Math.min(1.4, spineGlow));
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = MG.clamp(0.55 * spineGlow, 0, 0.85);
+        ctx.drawImage(gHot, Math.round(m._sx - r), Math.round(m._sy - 28 - m.z * CFG.spacing - r), r * 2, r * 2);
+        ctx.restore();
+      }
+
       if (th.showOutline) {
-        const outCol = m.hitFlash > 0 ? '#ffffff' : (m.atomicT > 0 ? '#6ef7ff' : th.outline);
+        const odOut = (Math.floor(performance.now() * 0.014) & 1) ? '#e84a1c' : '#59140c';
+        const outCol = m.hitFlash > 0 ? '#ffffff' : (m.atomicT > 0 ? '#6ef7ff' : (od && spineGlow > 0.1 ? odOut : th.outline));
         stampOutline(ctx, this.outCv, oc, this.monCv, CW, CH, x, y, outCol);
       } else {
         ctx.setTransform(1, 0, 0, 1, 0, 0);

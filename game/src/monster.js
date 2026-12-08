@@ -52,15 +52,27 @@
       this.atomicBeam = null;
       this.atomicHitAcc = 0;
 
-      // 技能状态（含左右手三连拳、蓄力预备与落地缓冲，消除僵硬感）
-      this.stompCD = 0; this.stomping = false; this.stompWind = 0; this.landT = 0;
-      this.tailCD = 0; this.tailT = 0; this.tailDur = 0.52; this.tailHit = false; this.tailBaseH = 0;
-      this.punchT = 0; this.punchDur = 0.23; this.punchStep = 0; this.punchKind = 0;
+      // 技能状态（支持终极暴走前后摇加速、命中确认取消后摇、预输入缓冲自动衔接）
+      this.stompCD = 0; this.stomping = false; this.stompWind = 0; this.landT = 0; this.landDur = 0.2;
+      this.tailCD = 0; this.tailT = 0; this.tailDur = 0.52; this.tailWind = 0.218; this.tailRec = 0.302;
+      this.tailElapsed = 0; this.tailHit = false; this.tailBaseH = 0;
+      this.punchT = 0; this.punchDur = 0.22; this.punchWind = 0.07; this.punchRec = 0.15;
+      this.punchElapsed = 0; this.punchStep = 0; this.punchKind = 0;
       this.punchHit = false; this.punchComboT = 0; this.punchCD = 0; this.punchForceCrit = false;
       this.roarCD = 0; this.roarT = 0;
       this.ramShakeCD = 0;
       this.hitFlash = 0;
       this.sprinting = false;
+
+      // OVERDRIVE 终极暴走状态、动作取消与输入缓冲
+      this.overdrive = false;
+      this.inputLocked = false;
+      this.canCancel = false;
+      this.bufAct = null;
+      this.bufT = 0;
+      this.lastSkill = null;
+      this.skillChainT = 0;
+      this.ghostAcc = 0;
 
       // 动画相位与眨眼
       this.gaitPhase = 0;   // 0..2π 行走步态连续相位
@@ -90,45 +102,147 @@
       this.demoAction = null;
     }
 
+    // ---------- OVERDRIVE 激活 / 关闭 / 动作取消与连携判定 ----------
+    isOverdrive() {
+      return !!(this.overdrive && MG.OVERDRIVE && MG.OVERDRIVE.enabled);
+    }
+    activateOverdrive(silent) {
+      const OD = MG.OVERDRIVE || {};
+      this.overdrive = true;
+      MG.overdriveActive = true;
+      if (OD.resetCooldowns !== false) {
+        this.punchCD = 0;
+        this.stompCD = 0;
+        this.tailCD = 0;
+        this.roarCD = 0;
+      }
+      if (OD.infiniteFire !== false) {
+        this.fire = CFG.monster.fireMax;
+        this.fireDelay = 0;
+      }
+      if (!silent) {
+        // 短暂非锁定咆哮演出（绝不剥夺玩家移动与出招控制！）
+        this.roarT = 0.42;
+        this.vSquashY += 2.6;
+        this.vPitch -= 2.2;
+        MG.Cam.addShake(3.2 * (OD.shakeMul || 1));
+        if (MG.Render) {
+          MG.Render.chromaT = 0.42;
+          MG.Render.flashColor = '#ff7a33';
+          MG.Render.flashAlpha = 0.24;
+        }
+        MG.Audio.play('overdrive', 1.0);
+        MG.Particles.add(PT.RING, this.x, this.y, 0, 0, 0, 0, 0.52, 8, 'rgba(255,115,50,');
+        MG.Particles.add(PT.RING, this.x, this.y, 0, 0, 0, 0, 0.36, 4, 'rgba(255,224,102,');
+        for (let i = 0; i < 24; i++) {
+          const a = (i / 24) * Math.PI * 2, sp = MG.rr(36, 98);
+          MG.Particles.add(PT.SPARK, this.x, this.y, MG.rr(10, 42), Math.cos(a) * sp, Math.sin(a) * sp, MG.rr(22, 72), 0.45, 2, (i & 1) ? '#ffd34d' : '#ff5a2a');
+        }
+        MG.Particles.popup(this.x, this.y, 66, 'OVERDRIVE!! ×2.0', '#ffcf5c', true);
+        MG.scareNearby(this.x, this.y, 320);
+      }
+    }
+    deactivateOverdrive() {
+      this.overdrive = false;
+      MG.overdriveActive = false;
+      this.canCancel = false;
+      if (MG.Render && MG.Render.clearGhosts) MG.Render.clearGhosts();
+    }
+    _canCancelInto(nextAct) {
+      const OD = MG.OVERDRIVE || {};
+      if (!(this.isOverdrive() ? OD.animationCancel !== false : false)) return false;
+      if (!this.canCancel) return false;
+      // 关键帧尚未命中时 canCancel 为 false，确保绝不吞掉命中判定！
+      if (this.stomping || this.stompWind > 0) return false;
+      if (this.punchT > 0 && !this.punchHit) return false;
+      if (this.tailT > 0 && !this.tailHit) return false;
+      // 同招挥爪仍走自然极短后摇推进下一段，异招（如 挥爪→甩尾 / 甩尾→跺脚 / 跺脚→挥爪 / 跺脚→原子吐息）立即取消剩余后摇！
+      if (nextAct === 'punch' && this.punchT > 0) return false;
+      return true;
+    }
+    _cancelRecoveryFor(nextAct) {
+      this.punchT = 0;
+      this.tailT = 0;
+      this.landT = 0;
+      this.canCancel = false;
+      // 多技能异招连续衔接奖励
+      if (this.lastSkill && this.lastSkill !== nextAct && this.skillChainT > 0 && MG.Score) {
+        MG.Score.add(80, null, this.x, this.y, 52, '连招衔接!', true);
+      }
+    }
+    _noteSkillStart(act) {
+      if (this.lastSkill && this.lastSkill !== act && this.skillChainT > 0 && this.isOverdrive() && MG.Score) {
+        // 非取消路径但在紧凑窗口内连续切换不同技能也记入连携
+        MG.Score.counts.chain++;
+      }
+      this.lastSkill = act;
+      this.skillChainT = 1.25;
+      this.canCancel = false;
+    }
+    queueBuffer(act) {
+      const OD = MG.OVERDRIVE || {};
+      if (OD.inputBuffer === false) return;
+      this.bufAct = act;
+      this.bufT = OD.bufferWindow || 0.18;
+    }
+
     triggerPunch(forcedStep, forceCrit) {
-      if (this.punchT > 0 || this.punchCD > 0 || this.stomping || this.stompWind > 0 || this.tailT > 0) return false;
+      if (this.atomicT > 0) return false;
+      const busy = this.punchT > 0 || this.stomping || this.stompWind > 0 || this.tailT > 0;
+      if (busy) {
+        if (this._canCancelInto('punch')) this._cancelRecoveryFor('punch');
+        else return false;
+      } else if (this.punchCD > 0) {
+        return false;
+      }
+      const OD = MG.OVERDRIVE || {}, od = this.isOverdrive();
+      const wMul = od ? (OD.windupMultiplier ?? 0.5) : 1;
+      const rMul = od ? (OD.recoveryMultiplier ?? 0.25) : 1;
+      const cdMul = od ? (OD.cooldownMultiplier ?? 0.2) : 1;
       const step = forcedStep !== undefined ? (forcedStep % 3) : (this.punchComboT > 0 ? this.punchStep : 0);
-      this.punchKind = step; // 0=左拳, 1=右拳, 2=双手重砸(高暴击!)
+      this.punchKind = step; // 0=左挠, 1=右挠, 2=双爪重挠(高暴击!)
       this.punchStep = (step + 1) % 3;
-      this.punchDur = step === 2 ? 0.34 : 0.22;
+      this.punchWind = (step === 2 ? 0.13 : 0.068) * wMul;
+      this.punchRec = (step === 2 ? 0.21 : 0.152) * rMul;
+      this.punchDur = Math.max(0.05, this.punchWind + this.punchRec);
+      this.punchElapsed = 0;
       this.punchT = this.punchDur;
-      this.punchCD = step === 2 ? 0.36 : 0.22;
-      this.punchComboT = 1.05;
+      this.punchCD = (step === 2 ? 0.36 : 0.22) * cdMul;
+      this.punchComboT = 1.15;
       this.punchHit = false;
       this.punchForceCrit = !!forceCrit;
-      // 鼠标点击出拳时略微转向光标方向
+      this._noteSkillStart('punch');
       if (MG.Input.mouse.left && MG.Input.mouse.moved && !this.demoAction) {
         const adx = this.aimX - this.x, ady = this.aimY - this.y;
         if (adx * adx + ady * ady > 25) {
           const diff = MG.wrap(Math.atan2(ady, adx) - this.heading);
-          this.heading = MG.wrap(this.heading + MG.clamp(diff, -1.05, 1.05));
+          const snapLim = od ? 1.55 : 1.05;
+          this.heading = MG.wrap(this.heading + MG.clamp(diff, -snapLim, snapLim));
           this.turn = this.heading - Math.PI / 2;
         }
       }
-      // 小幅前冲垫步增强挠击撕裂感 + 放出三道爪痕弧光
-      const lunge = step === 2 ? 42 : 24;
+      const lunge = (step === 2 ? 42 : 24) * (od ? 1.22 : 1);
       this.vx += Math.cos(this.heading) * lunge;
       this.vy += Math.sin(this.heading) * lunge;
       if (step === 2) { this.vSquashY += 2.2; this.vPitch -= 1.8; }
       else { this.vTwist += (step === 0 ? -4.2 : 4.2); }
       const slashDir = step === 0 ? 1 : step === 1 ? -1 : 0;
-      MG.Particles.add(PT.SLASH, this.x + Math.cos(this.heading) * 6, this.y + Math.sin(this.heading) * 6, step === 2 ? 22 : 26, this.heading, slashDir, step === 2 ? 30 : 25, step === 2 ? 0.28 : 0.21, 3, step === 2 ? '#ffd34d' : '#fff0a6');
+      const slashLife = (step === 2 ? 0.28 : 0.21) * (od ? 0.78 : 1);
+      MG.Particles.add(PT.SLASH, this.x + Math.cos(this.heading) * 6, this.y + Math.sin(this.heading) * 6, step === 2 ? 22 : 26, this.heading, slashDir, step === 2 ? 32 : 27, slashLife, 3, od ? '#ff7a33' : (step === 2 ? '#ffd34d' : '#fff0a6'));
       MG.Audio.play('claw', step === 2 ? 1.0 : 0.82);
       return true;
     }
     _doPunchHit() {
       const W = MG.World, isSlam = this.punchKind === 2;
+      const OD = MG.OVERDRIVE || {}, od = this.isOverdrive();
+      const dmgMul = od ? (OD.damageMultiplier ?? 1.5) : 1;
+      const shkMul = od ? (OD.shakeMul ?? 1.15) : 1;
       const fx = Math.cos(this.heading), fy = Math.sin(this.heading);
       const rx = Math.sin(this.heading), ry = -Math.cos(this.heading);
       const sideOff = this.punchKind === 0 ? -5 : this.punchKind === 1 ? 5 : 0;
       const hx = this.x + fx * 24 + rx * sideOff;
       const hy = this.y + fy * 24 + ry * sideOff;
-      const rad = isSlam ? 34 : 28;
+      const rad = isSlam ? 35 : 29;
       let hitAny = false;
       const stat = W.grid.query(hx - rad, hy - rad, hx + rad, hy + rad);
       for (const o of stat) {
@@ -138,9 +252,9 @@
           if (d2 > rad * rad) continue;
           hitAny = true;
           const baseCrit = isSlam ? 0.62 : 0.14;
-          const bonus = (this.sprinting ? 0.18 : 0) + (o.burning > 0.2 || o.hp < o.maxHp * 0.45 ? 0.15 : 0);
+          const bonus = (this.sprinting ? 0.18 : 0) + (od ? 0.12 : 0) + (o.burning > 0.2 || o.hp < o.maxHp * 0.45 ? 0.15 : 0);
           const crit = this.punchForceCrit || (!o.tpl.landmark && Math.random() < baseCrit + bonus) || (o.tpl.landmark && isSlam && o.hp < o.maxHp * 0.55 && Math.random() < 0.35);
-          const dmg = (isSlam ? 86 : 48) * (this.sprinting ? 1.25 : 1);
+          const dmg = (isSlam ? 86 : 48) * (this.sprinting ? 1.25 : 1) * dmgMul;
           o.damage(dmg, fx, fy, 'punch', { crit });
         } else if (!o.gone && Math.hypot(o.x - hx, o.y - hy) <= rad + o.rad) {
           hitAny = true;
@@ -154,17 +268,16 @@
           if (o.gone) continue;
           if (o.state === 'flat') continue;
           hitAny = true;
-          const pow = isSlam ? 155 : 122;
-          o.launch(fx * pow + rx * (this.punchKind === 0 ? 45 : this.punchKind === 1 ? -45 : 0), fy * pow + ry * (this.punchKind === 0 ? 45 : this.punchKind === 1 ? -45 : 0), isSlam ? 88 : 68, isSlam);
+          const pow = (isSlam ? 155 : 122) * (od ? 1.2 : 1);
+          o.launch(fx * pow + rx * (this.punchKind === 0 ? 45 : this.punchKind === 1 ? -45 : 0), fy * pow + ry * (this.punchKind === 0 ? 45 : this.punchKind === 1 ? -45 : 0), isSlam ? 88 : 68, isSlam || od);
         } else if (!o.dead) {
           hitAny = true;
           o.kill('punch');
         }
       }
-      // 挥爪冲击火花与尘弧
       for (let i = 0; i < (isSlam ? 12 : 7); i++) {
         const a = this.heading + MG.rr(-1.05, 1.05);
-        MG.Particles.add(PT.SPARK, hx, hy, isSlam ? 16 : 24, Math.cos(a) * MG.rr(32, 78), Math.sin(a) * MG.rr(32, 78), MG.rr(10, 42), 0.28, isSlam ? 2 : 1, isSlam ? '#ffe066' : '#ffffff');
+        MG.Particles.add(PT.SPARK, hx, hy, isSlam ? 16 : 24, Math.cos(a) * MG.rr(32, 78), Math.sin(a) * MG.rr(32, 78), MG.rr(10, 42), 0.28, isSlam ? 2 : 1, od ? '#ff944d' : (isSlam ? '#ffe066' : '#ffffff'));
       }
       if (isSlam) {
         MG.Particles.dustRing(hx, hy, 14, 34, 3.8);
@@ -176,18 +289,24 @@
       }
       MG.scareNearby(this.x, this.y, isSlam ? 190 : 155);
       if (hitAny) {
+        this.canCancel = true; // 有效命中确认 → 立即解锁后摇取消窗口！
         MG.Audio.play('punch', isSlam ? 1.0 : 0.78);
-        MG.Cam.addShake(isSlam ? 1.6 : 0.65);
+        MG.Cam.addShake((isSlam ? 1.6 : 0.65) * shkMul);
         if (MG.addRage) MG.addRage(isSlam ? 3.5 : 1.5);
       }
     }
     triggerAtomic(ignoreFull) {
       if (this.atomicT > 0) return false;
+      if (this.stomping || this.stompWind > 0) return false;
       if (!ignoreFull && this.rage < this.rageMax) return false;
+      if ((this.punchT > 0 || this.tailT > 0 || this.landT > 0) && this._canCancelInto('atomic')) {
+        this._cancelRecoveryFor('atomic');
+      }
       this.rage = 0;
       this.atomicT = this.atomicDur;
       this.atomicHitAcc = 0;
-      this.punchT = 0; this.tailT = 0;
+      this.punchT = 0; this.tailT = 0; this.landT = 0;
+      this._noteSkillStart('atomic');
       this.vPitch -= 2.2; this.vSquashY += 2.6;
       if (MG.triggerHitstop) MG.triggerHitstop(0.055, '#8ff6ff', 0.28);
       MG.Cam.addShake(3.6);
@@ -231,7 +350,9 @@
       if (this.atomicHitAcc < 0.06) return;
       const stepDt = this.atomicHitAcc;
       this.atomicHitAcc = 0;
-      const W = MG.World, bw = 14;
+      const OD = MG.OVERDRIVE || {}, od = this.isOverdrive();
+      const dmgMul = od ? (OD.damageMultiplier ?? 1.5) : 1;
+      const W = MG.World, bw = od ? 17 : 14;
       const x0 = Math.min(port.x, ex) - 24, x1 = Math.max(port.x, ex) + 24;
       const y0 = Math.min(port.y, ey) - 24, y1 = Math.max(port.y, ey) + 24;
       const hitSeg = (px, py, r) => {
@@ -243,7 +364,7 @@
         if (o.box) {
           if (o.state !== 'ok') continue;
           if (hitSeg(o.x, o.y, Math.max(o.hx, o.hy) * 0.78)) {
-            o.damage(230 * stepDt, fx, fy, 'atomic');
+            o.damage(230 * dmgMul * stepDt, fx, fy, 'atomic');
             o.ignite(0.45);
           }
         } else if (!o.gone && hitSeg(o.x, o.y, o.rad)) {
@@ -262,36 +383,67 @@
       }
     }
     triggerStomp(ignoreCD) {
+      if (this.atomicT > 0) return false;
+      if (this.stomping || this.stompWind > 0) return false;
+      const busy = this.punchT > 0 || this.tailT > 0 || this.landT > 0;
+      if (busy) {
+        if (this._canCancelInto('stomp')) this._cancelRecoveryFor('stomp');
+        else if (this.tailT > 0) return false;
+      }
       if (!ignoreCD && this.stompCD > 0) return false;
-      if (this.stomping || this.stompWind > 0 || this.tailT > 0) return false;
-      this.stompWind = 0.11; // 短促下蹲蓄力预备帧
-      this.stompCD = CFG.monster.stompCD;
+      const OD = MG.OVERDRIVE || {}, od = this.isOverdrive();
+      const wMul = od ? (OD.windupMultiplier ?? 0.5) : 1;
+      const rMul = od ? (OD.recoveryMultiplier ?? 0.25) : 1;
+      const cdMul = od ? (OD.cooldownMultiplier ?? 0.2) : 1;
+      this.punchT = 0;
+      this.stompWind = Math.max(0.035, 0.11 * wMul); // 暴走模式前摇减半
+      this.landDur = Math.max(0.04, 0.2 * rMul);     // 暴走模式落地后摇缩短 75%
+      this.stompCD = CFG.monster.stompCD * cdMul;
+      this._noteSkillStart('stomp');
       this.vSquashY -= 3.2;
       return true;
     }
     triggerTail(ignoreCD) {
+      if (this.atomicT > 0) return false;
+      if (this.stomping || this.stompWind > 0) return false;
+      const busy = this.tailT > 0 || this.punchT > 0 || this.landT > 0;
+      if (busy) {
+        if (this.tailT <= 0 && this._canCancelInto('tail')) this._cancelRecoveryFor('tail');
+        else if (this.tailT > 0 || this.punchT > 0) return false;
+      }
       if (!ignoreCD && this.tailCD > 0) return false;
-      if (this.tailT > 0 || this.stomping || this.stompWind > 0) return false;
+      const OD = MG.OVERDRIVE || {}, od = this.isOverdrive();
+      const wMul = od ? (OD.windupMultiplier ?? 0.5) : 1;
+      const rMul = od ? (OD.recoveryMultiplier ?? 0.25) : 1;
+      const cdMul = od ? (OD.cooldownMultiplier ?? 0.2) : 1;
+      this.tailWind = Math.max(0.06, 0.218 * wMul);
+      this.tailRec = Math.max(0.055, 0.302 * rMul);
+      this.tailDur = this.tailWind + this.tailRec;
+      this.tailElapsed = 0;
       this.tailT = this.tailDur;
       this.tailHit = false;
       this.tailBaseH = this.heading;
-      this.tailCD = CFG.monster.tailCD;
+      this.tailCD = CFG.monster.tailCD * cdMul;
+      this._noteSkillStart('tail');
       MG.Audio.play('whoosh');
       return true;
     }
     triggerRoar(ignoreCD) {
       if (!ignoreCD && this.roarCD > 0) return false;
-      this.roarT = 0.85;
-      this.roarCD = CFG.monster.roarCD;
+      const OD = MG.OVERDRIVE || {}, od = this.isOverdrive();
+      const cdMul = od ? (OD.cooldownMultiplier ?? 0.2) : 1;
+      this.roarT = od ? 0.52 : 0.85;
+      this.roarCD = CFG.monster.roarCD * cdMul;
+      this._noteSkillStart('roar');
       this.vSquashY += 2.2;
       this.vPitch -= 2.4;
-      MG.Cam.addShake(2.8);
+      MG.Cam.addShake(2.8 * (od ? (OD.shakeMul ?? 1.15) : 1));
       MG.Audio.play('roar');
-      MG.Particles.add(PT.RING, this.x, this.y, 0, 0, 0, 0, 0.55, 8, 'rgba(143,246,255,');
+      MG.Particles.add(PT.RING, this.x, this.y, 0, 0, 0, 0, 0.55, 8, od ? 'rgba(255,145,66,' : 'rgba(143,246,255,');
       MG.scareNearby(this.x, this.y, 340);
       const near = MG.World.dgrid.query(this.x - 180, this.y - 180, this.x + 180, this.y + 180);
       for (const o of near) if (o.isCar && o.state === 'drive') { o.curSpeed = 0; o.state = 'panic'; }
-      MG.Particles.popup(this.x, this.y, 60, 'ROAR!!', '#8ff6ff', true);
+      MG.Particles.popup(this.x, this.y, 60, od ? 'OVERDRIVE ROAR!!' : 'ROAR!!', od ? '#ffcf5c' : '#8ff6ff', true);
       return true;
     }
     triggerBlink() { this.blinkT = 0.14; this.blinkCD = MG.rr(2.8, 5.2); }
@@ -303,8 +455,7 @@
       if (this.stompWind > 0 || this.landT > 0) { this.poseName = 'stompLand'; st = A.stompLand; }
       else if (this.stomping) { this.poseName = 'stompJump'; st = A.stompJump; }
       else if (this.tailT > 0) {
-        const p = 1 - this.tailT / this.tailDur;
-        if (p < 0.22) { this.poseName = 'tailL(蓄力)'; st = A.tailL; }
+        if (this.tailElapsed < this.tailWind * 0.55) { this.poseName = 'tailL(蓄力)'; st = A.tailL; }
         else { this.poseName = 'tailR(横扫)'; st = A.tailR; }
       }
       else if (this.punchT > 0) {
@@ -387,9 +538,25 @@
       if (this.ramShakeCD > 0) this.ramShakeCD = Math.max(0, this.ramShakeCD - dt);
       if (this.roarCD > 0) this.roarCD = Math.max(0, this.roarCD - dt);
       if (this.roarT > 0) this.roarT = Math.max(0, this.roarT - dt);
-      if (this.landT > 0) this.landT = Math.max(0, this.landT - dt);
+      if (this.landT > 0) {
+        this.landT = Math.max(0, this.landT - dt);
+        if (this.landT <= 0 && !this.punchT && !this.tailT) this.canCancel = false;
+      }
       if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - dt);
       if (this.ramRecoil > 0) this.ramRecoil = Math.max(0, this.ramRecoil - dt * 5);
+      if (this.skillChainT > 0) {
+        this.skillChainT = Math.max(0, this.skillChainT - dt);
+        if (this.skillChainT <= 0) this.lastSkill = null;
+      }
+      if (this.bufT > 0) {
+        this.bufT = Math.max(0, this.bufT - dt);
+        // 跺脚腾空期间保留空中预输入直到落地帧，确保“跺脚→挥爪 / 跺脚→原子吐息”空中按键落地必触发！
+        if ((this.stomping || this.stompWind > 0) && this.bufAct) {
+          this.bufT = Math.max(this.bufT, 0.08);
+        } else if (this.bufT <= 0) {
+          this.bufAct = null;
+        }
+      }
 
       // 开始界面待机呼吸
       if (!playing) {
@@ -400,106 +567,138 @@
         return;
       }
 
+      const OD = MG.OVERDRIVE || {}, od = this.isOverdrive();
+      // animationSpeed 默认 2.0 已由 windup(×0.5)/recovery(×0.25) 精确表达（避免双重叠乘）；调试滑条偏离 2.0 时按比例微调动作时间轴
+      const animScale = od ? MG.clamp((OD.animationSpeed ?? 2.0) / 2.0, 0.25, 3.0) : 1.0;
+      const actDt = dt * animScale;
+      const infFire = !!(MG.DEBUG_INF_FIRE || (od && OD.infiniteFire !== false));
+      const locked = !!this.inputLocked;
+
       const prevH = this.heading;
       const up = Cam.upVec(), rt = Cam.rightVec();
       let ix = 0, iy = 0;
-      if (In.down('KeyW') || In.down('ArrowUp')) { ix += up.x; iy += up.y; }
-      if (In.down('KeyS') || In.down('ArrowDown')) { ix -= up.x; iy -= up.y; }
-      if (In.down('KeyD') || In.down('ArrowRight')) { ix += rt.x; iy += rt.y; }
-      if (In.down('KeyA') || In.down('ArrowLeft')) { ix -= rt.x; iy -= rt.y; }
+      if (!locked) {
+        if (In.down('KeyW') || In.down('ArrowUp')) { ix += up.x; iy += up.y; }
+        if (In.down('KeyS') || In.down('ArrowDown')) { ix -= up.x; iy -= up.y; }
+        if (In.down('KeyD') || In.down('ArrowRight')) { ix += rt.x; iy += rt.y; }
+        if (In.down('KeyA') || In.down('ArrowLeft')) { ix -= rt.x; iy -= rt.y; }
+      } else {
+        this.bufAct = null; this.bufT = 0;
+      }
       const il = Math.hypot(ix, iy);
       if (il > 0) { ix /= il; iy /= il; if (this.demoAction) this.demoAction = null; }
 
       // 调试页原地动作循环演示
-      const demo = this.demoAction;
+      const demo = locked ? null : this.demoAction;
       if (demo === 'stomp' && !this.stomping && this.stompWind <= 0 && this.landT <= 0) this.triggerStomp(true);
       if (demo === 'tail' && this.tailT <= 0) this.triggerTail(true);
       if (demo === 'roar' && this.roarT <= 0) this.triggerRoar(true);
       if (demo === 'punch' && this.punchT <= 0 && this.punchCD <= 0) this.triggerPunch();
       if (demo === 'atomic' && this.atomicT <= 0) this.triggerAtomic(true);
 
-      this.sprinting = ((In.down('ShiftLeft') || In.down('ShiftRight')) && il > 0 && !this.stomping && this.atomicT <= 0) || demo === 'sprint';
+      this.sprinting = !locked && (((In.down('ShiftLeft') || In.down('ShiftRight')) && il > 0 && !this.stomping && this.atomicT <= 0) || demo === 'sprint');
       // 新键位：左键/J = 左右手三连拳，右键/K = 喷火，F/L = 甩尾，G/U = 超级原子吐息
-      const wantPunch = this.atomicT <= 0 && (In.hit('Mouse0') || In.hit('KeyJ') || ((In.mouse.left || In.down('KeyJ')) && this.punchCD <= 0 && this.punchT <= 0));
-      const wantFire = this.atomicT <= 0 && (((In.mouse.right || In.down('KeyK')) && this.fire > 1 && this.tailT <= 0 && this.punchT <= 0) || demo === 'fire');
+      const hitPunch = !locked && (In.hit('Mouse0') || In.hit('KeyJ'));
+      const holdPunch = !locked && (In.mouse.left || In.down('KeyJ')) && this.punchCD <= 0 && this.punchT <= 0;
+      const wantPunch = this.atomicT <= 0 && (hitPunch || holdPunch);
+      const wantFire = !locked && this.atomicT <= 0 && (((In.mouse.right || In.down('KeyK')) && (infFire || this.fire > 1) && this.tailT <= 0 && this.punchT <= 0) || demo === 'fire');
 
       // 鼠标世界瞄准点
-      if (In.mouse.moved && In.mouse.x >= 0) {
+      if (!locked && In.mouse.moved && In.mouse.x >= 0) {
         const mw = Cam.toWorld(In.mouse.x / Cam.zoom, In.mouse.y / Cam.zoom);
         this.aimX = mw.x; this.aimY = mw.y;
       }
 
-      // 触发技能
-      if (In.hit('KeyG') || In.hit('KeyU')) this.triggerAtomic(false);
-      if (wantPunch) this.triggerPunch();
-      if (this.atomicT <= 0 && In.hit('Space')) this.triggerStomp(false);
-      if (this.atomicT <= 0 && (In.hit('KeyF') || In.hit('KeyL'))) this.triggerTail(false);
-      if (this.atomicT <= 0 && In.hit('KeyR')) this.triggerRoar(false);
-
-      // 左右手三连拳步进与命中帧判定
-      if (this.punchT > 0) {
-        this.punchT = Math.max(0, this.punchT - dt);
-        const p = 1 - this.punchT / this.punchDur;
-        const hitAt = this.punchKind === 2 ? 0.38 : 0.3;
-        if (!this.punchHit && p >= hitAt) {
-          this.punchHit = true;
-          this._doPunchHit();
+      // 触发技能（若当前处于动作前摇/空中尚未进入可取消帧，自动写入预输入缓冲队列！）
+      if (!locked) {
+        if (In.hit('KeyG') || In.hit('KeyU')) {
+          if (!this.triggerAtomic(false) && this.rage >= this.rageMax) this.queueBuffer('atomic');
+        }
+        if (wantPunch) {
+          if (!this.triggerPunch() && hitPunch) this.queueBuffer('punch');
+        }
+        if (this.atomicT <= 0 && In.hit('Space')) {
+          if (!this.triggerStomp(false)) this.queueBuffer('stomp');
+        }
+        if (this.atomicT <= 0 && (In.hit('KeyF') || In.hit('KeyL'))) {
+          if (!this.triggerTail(false)) this.queueBuffer('tail');
+        }
+        if (this.atomicT <= 0 && In.hit('KeyR')) {
+          if (!this.triggerRoar(false)) this.queueBuffer('roar');
         }
       }
 
-      // 跺脚下蹲蓄力结束 → 弹跳升空
+      // 左右手三连挠：分段前摇(×0.5) → 保证不丢帧的命中帧 → 极短后摇(×0.25)
+      if (this.punchT > 0) {
+        this.punchElapsed += actDt;
+        this.punchT = Math.max(0, this.punchDur - this.punchElapsed);
+        if (!this.punchHit && this.punchElapsed >= this.punchWind) {
+          this.punchHit = true;
+          this._doPunchHit();
+        }
+        if (this.punchT <= 0 && !this.tailT && !this.landT) this.canCancel = false;
+      }
+
+      // 跺脚下蹲蓄力结束 → 弹跳升空（暴走模式下腾空节奏更凌厉）
+      const airK = od ? 1.55 * Math.sqrt(animScale) : 1.0;
       if (this.stompWind > 0) {
-        this.stompWind -= dt;
+        this.stompWind -= actDt;
         if (this.stompWind <= 0) {
           this.stompWind = 0;
           this.stomping = true;
-          this.vz = 122;
+          this.vz = 122 * (od ? 1.18 : 1.0);
           this.vSquashY += 4.2; // 起跳拉长
           MG.Particles.dustRing(this.x, this.y, 8, 16, 2.5);
           MG.Audio.play('jump');
         }
       }
 
-      // 甩尾动画：前 22% 反向蓄力拧身 → 中段爆发 360° 急转 → 末尾缓停缓冲
+      // 甩尾动画：非对称前摇拧身爆发 → 保证触发的横扫命中帧 → 极短缓冲后摇
       let aimDiff = 0;
       if (this.tailT > 0) {
-        this.tailT -= dt;
-        const p = 1 - Math.max(0, this.tailT) / this.tailDur;
+        this.tailElapsed += actDt;
+        this.tailT = Math.max(0, this.tailDur - this.tailElapsed);
         let spin;
-        if (p < 0.22) {
-          const u = p / 0.22;
+        const backDur = this.tailWind * 0.52;
+        if (this.tailElapsed < backDur) {
+          const u = this.tailElapsed / Math.max(0.01, backDur);
           spin = -0.52 * Math.sin(u * Math.PI * 0.5); // 反向蓄力
         } else {
-          const u = (p - 0.22) / 0.78;
+          const u = Math.min(1, (this.tailElapsed - backDur) / Math.max(0.02, this.tailDur - backDur));
           const ease = 1 - Math.pow(1 - u, 3);
           spin = -0.52 + (Math.PI * 2 + 0.52) * ease;
         }
         this.heading = MG.wrap(this.tailBaseH + spin);
-        if (!this.tailHit && p >= 0.42) {
+        if (!this.tailHit && this.tailElapsed >= this.tailWind) {
           this.tailHit = true;
-          MG.blast(this.x, this.y, 44, 110, 'tail', 122);
-          if (MG.spawnGroundFireRing) MG.spawnGroundFireRing(this.x, this.y, 13, 44, 5.2);
+          const dmgMul = od ? (OD.damageMultiplier ?? 1.5) : 1;
+          const shkMul = od ? (OD.shakeMul ?? 1.15) : 1;
+          const hits = MG.blast(this.x, this.y, od ? 48 : 44, 110 * dmgMul, 'tail', od ? 140 : 122);
+          if (hits > 0) this.canCancel = true; // 有效命中确认 → 立即解锁甩尾后摇取消！
+          if (MG.spawnGroundFireRing) MG.spawnGroundFireRing(this.x, this.y, 13, od ? 48 : 44, 5.2);
           MG.Particles.dustRing(this.x, this.y, 18, 38, 3.5);
           MG.Particles.add(PT.RING, this.x, this.y, 0, 0, 0, 0, 0.34, 6, 'rgba(255,135,55,');
           MG.scareNearby(this.x, this.y, 210);
-          Cam.addShake(2.4);
+          Cam.addShake(2.4 * shkMul);
         }
+        if (this.tailT <= 0 && !this.punchT && !this.landT) this.canCancel = false;
       } else {
-        // 转向 + 计算头部提前转向差值 aimDiff
+        // 转向 + 计算头部提前转向差值 aimDiff（暴走模式转身速度 ×1.5）
         let targetH = null;
-        if ((wantFire && In.mouse.right || this.atomicT > 0) && In.mouse.moved && !demo) {
+        if (!locked && (wantFire && In.mouse.right || this.atomicT > 0) && In.mouse.moved && !demo) {
           const adx = this.aimX - this.x, ady = this.aimY - this.y;
           if (adx * adx + ady * ady > 25) targetH = Math.atan2(ady, adx);
         } else if (il > 0) {
           targetH = Math.atan2(iy, ix);
         }
+        const rotMul = od ? (OD.rotationSpeed ?? 1.5) : 1;
         if (targetH !== null) {
           const diff = MG.wrap(targetH - this.heading);
           aimDiff = diff;
-          const rate = wantFire ? M.turnRate * 2.2 : this.sprinting ? M.turnRate * 1.3 : M.turnRate;
+          const rate = (wantFire ? M.turnRate * 2.2 : this.sprinting ? M.turnRate * 1.3 : M.turnRate) * rotMul;
           const step = rate * dt;
           this.heading = Math.abs(diff) <= step ? targetH : MG.wrap(this.heading + Math.sign(diff) * step);
-        } else if (In.mouse.moved && !demo && !this.roarT) {
+        } else if (!locked && In.mouse.moved && !demo && !this.roarT) {
           // 站立待机时头部轻微追踪鼠标（±20°），活灵活现！
           const adx = this.aimX - this.x, ady = this.aimY - this.y;
           if (adx * adx + ady * ady > 160) aimDiff = MG.clamp(MG.wrap(Math.atan2(ady, adx) - this.heading), -0.35, 0.35) * 0.7;
@@ -509,11 +708,13 @@
       this.omega = dt > 1e-4 ? MG.wrap(this.heading - prevH) / dt : 0;
       this.turn = this.heading - Math.PI / 2;
 
-      // 水平移动（蓄力/落地瞬间略微减速增强重量感）
-      const slowMul = (this.stompWind > 0 || this.landT > 0.08) ? 0.25 : this.tailT > 0 ? 0.35 : this.punchT > 0 ? 0.52 : 1;
-      const maxSpd = (this.sprinting ? M.sprint : M.speed) * (wantFire ? 0.72 : 1) * slowMul;
+      // 水平移动（暴走模式移动速度 ×1.5 + 奔跑喷火不减速，丝滑衔接！）
+      const moveMul = od ? (OD.movementSpeed ?? 1.5) : 1;
+      const fireSlow = wantFire ? (od ? 0.96 : 0.72) : 1;
+      const slowMul = (this.stompWind > 0 || this.landT > 0.08) ? (od ? 0.55 : 0.25) : this.tailT > 0 ? (od ? 0.65 : 0.35) : this.punchT > 0 ? (od ? 0.78 : 0.52) : 1;
+      const maxSpd = (this.sprinting ? M.sprint : M.speed) * moveMul * fireSlow * slowMul;
       const tx = ix * maxSpd, ty = iy * maxSpd;
-      const accel = il > 0 ? 9.5 : 12;
+      const accel = (il > 0 ? 9.5 : 12) * (od ? 1.45 : 1);
       this.vx += (tx - this.vx) * Math.min(1, dt * accel);
       this.vy += (ty - this.vy) * Math.min(1, dt * accel);
       this.x += this.vx * dt;
@@ -528,14 +729,17 @@
 
       // 跺脚跳跃重力与重磅落地挤压
       if (this.stomping) {
-        this.vz -= 355 * dt;
-        this.z += this.vz * dt;
+        this.vz -= 355 * airK * dt;
+        this.z += this.vz * airK * dt;
         if (this.z <= 0) {
           this.z = 0; this.vz = 0; this.stomping = false;
-          this.landT = 0.2;
+          this.landT = this.landDur || 0.2;
+          this.canCancel = true; // 跺脚落地命中瞬间 → 立即允许取消落地后摇接挥爪/甩尾/吐息！
           this.squashY = 0.74; this.vSquashY = -0.8; // 重压回弹
           this.vPitch += 2.6;
-          MG.blast(this.x, this.y, 56, 145, 'stomp', 115);
+          const dmgMul = od ? (OD.damageMultiplier ?? 1.5) : 1;
+          const shkMul = od ? (OD.shakeMul ?? 1.15) : 1;
+          MG.blast(this.x, this.y, od ? 62 : 56, 145 * dmgMul, 'stomp', od ? 132 : 115);
           const inWater = !!(W.isWater && W.isWater(this.x, this.y));
           if (inWater) {
             for (let i = 0; i < 34; i++) {
@@ -545,14 +749,28 @@
             }
             MG.Particles.add(PT.RING, this.x, this.y, 0, 0, 0, 0, 0.48, 8, 'rgba(140,224,255,');
           } else {
-            MG.World.crater(this.x, this.y, 16);
+            MG.World.crater(this.x, this.y, od ? 18 : 16);
             if (MG.spawnStompFissure) MG.spawnStompFissure(this.x, this.y);
             MG.Particles.dustRing(this.x, this.y, 26, 52, 5);
-            MG.Particles.add(PT.RING, this.x, this.y, 0, 0, 0, 0, 0.42, 8, 'rgba(255,211,77,');
+            MG.Particles.add(PT.RING, this.x, this.y, 0, 0, 0, 0, 0.42, 8, od ? 'rgba(255,130,55,' : 'rgba(255,211,77,');
           }
-          Cam.addShake(5.5);
+          Cam.addShake(5.5 * shkMul);
           MG.Audio.play('stomp');
           MG.scareNearby(this.x, this.y, 240);
+        }
+      }
+
+      // 消费预输入缓冲队列（命中确认解锁后摇取消窗口，或上一段动作刚结束的同一帧立即零延迟衔接！）
+      if (!locked && this.bufAct && this.bufT > 0) {
+        let fired = false;
+        if (this.bufAct === 'atomic') fired = this.triggerAtomic(false);
+        else if (this.bufAct === 'stomp') fired = this.triggerStomp(false);
+        else if (this.bufAct === 'tail') fired = this.triggerTail(false);
+        else if (this.bufAct === 'punch') fired = this.triggerPunch();
+        else if (this.bufAct === 'roar') fired = this.triggerRoar(false);
+        if (fired) {
+          this.bufAct = null;
+          this.bufT = 0;
         }
       }
 
@@ -562,7 +780,7 @@
       const isWalking = animSpd > 3.5 && !this.stomping && this.stompWind <= 0 && this.tailT <= 0;
       this.walkBlend += ((isWalking ? 1 : 0) - this.walkBlend) * Math.min(1, dt * 11);
       if (isWalking) {
-        this.gaitPhase += dt * (4.6 + animSpd * 0.088) * T.gaitSpeed;
+        this.gaitPhase += dt * (4.6 + animSpd * 0.088) * T.gaitSpeed * (od ? 1.15 * animScale : 1);
         // 双脚落地时刻触发脚步尘土、微震屏与弹簧下沉（每半周 π 一次）
         const stepIdx = Math.floor((this.gaitPhase + Math.PI * 0.5) / Math.PI);
         if (stepIdx !== this.lastStep) {
@@ -570,9 +788,9 @@
           const side = (stepIdx & 1) ? 1 : -1;
           const lx = this.x + Math.sin(this.heading) * 7 * side;
           const ly = this.y - Math.cos(this.heading) * 7 * side;
-          this.vSquashY -= this.sprinting ? 1.55 : 0.85;
+          this.vSquashY -= (this.sprinting || od) ? 1.65 : 0.85;
           if (W.isWater && W.isWater(lx, ly)) {
-            const cnt = this.sprinting ? 12 : 7;
+            const cnt = (this.sprinting || od) ? 12 : 7;
             for (let i = 0; i < cnt; i++) {
               const a = Math.random() * Math.PI * 2;
               const sp = MG.rr(8, this.sprinting ? 28 : 18);
@@ -580,15 +798,40 @@
             }
             MG.Particles.add(PT.RING, lx, ly, 0, 0, 0, 0, 0.28, 3, 'rgba(140,224,255,');
           } else {
-            MG.Particles.dustRing(lx, ly, this.sprinting ? 6 : 3, this.sprinting ? 14 : 8, this.sprinting ? 2.8 : 2);
+            const heavy = this.sprinting || od;
+            MG.Particles.dustRing(lx, ly, heavy ? (od ? 8 : 6) : 3, heavy ? (od ? 17 : 14) : 8, heavy ? 3.1 : 2);
           }
-          Cam.addShake(this.sprinting ? 0.14 : 0.04);
-          MG.Audio.play('step', this.sprinting ? 0.65 : 0.38);
+          Cam.addShake((this.sprinting ? 0.14 : 0.04) * (od ? (OD.shakeMul ?? 1.15) * 1.35 : 1));
+          MG.Audio.play('step', (this.sprinting || od) ? 0.68 : 0.38);
         }
         // 冲刺涉水时持续飞溅细碎水花
         if (this.sprinting && W.isWater && W.isWater(this.x, this.y) && Math.random() < dt * 28) {
           const a = Math.random() * Math.PI * 2;
           MG.Particles.add(PT.WATER, this.x + MG.rr(-6, 6), this.y + MG.rr(-6, 6), 1, Math.cos(a) * MG.rr(10, 24), Math.sin(a) * MG.rr(10, 24), MG.rr(18, 38), 0.36, MG.ri(1, 2));
+        }
+      }
+
+      // OVERDRIVE 怪兽身体过载能量电火花 + 高速残影采样
+      if (od) {
+        const pDen = OD.particleDensity ?? 1.0;
+        if (pDen > 0 && Math.random() < dt * 26 * pDen) {
+          const a = Math.random() * Math.PI * 2, rr = MG.rr(4, 15);
+          MG.Particles.add(
+            PT.SPARK,
+            this.x + Math.cos(a) * rr, this.y + Math.sin(a) * rr, MG.rr(6, 44),
+            Math.cos(a) * MG.rr(12, 36), Math.sin(a) * MG.rr(12, 36), MG.rr(24, 58),
+            MG.rr(0.22, 0.38), MG.ri(1, 2), Math.random() < 0.45 ? '#ffd859' : '#ff5e2b'
+          );
+        }
+        const fastMove = realSpd > 38 || this.punchT > 0 || this.tailT > 0 || this.stomping;
+        if (fastMove && (OD.afterimageStrength ?? 0.65) > 0.02 && MG.Render && MG.Render.pushGhost) {
+          this.ghostAcc += dt;
+          if (this.ghostAcc >= 0.036) {
+            this.ghostAcc = 0;
+            MG.Render.pushGhost(this);
+          }
+        } else {
+          this.ghostAcc = 0.02;
         }
       }
 
@@ -598,8 +841,12 @@
       // 弹簧二次动画更新（pitch / roll / twist / squashY）
       this.updateSprings(dt, animSpd, aimDiff, wantFire);
 
-      // 超级原子吐息光束 / 普通喷火
-      if (this.atomicT > 0) {
+      // 超级原子吐息光束 / 普通喷火（暴走模式下无限喷火、不耗能量；结算锁定时立即收火）
+      if (locked) {
+        this.atomicT = 0;
+        this.atomicBeam = null;
+        this.firing = false;
+      } else if (this.atomicT > 0) {
         this.atomicT = Math.max(0, this.atomicT - dt);
         this.firing = true;
         this._updateAtomicBeam(dt, In.mouse.moved && !demo);
@@ -607,13 +854,15 @@
       } else if (wantFire) {
         this.atomicBeam = null;
         this.firing = true;
-        this.fire = Math.max(0, this.fire - (MG.DEBUG_INF_FIRE ? 0 : M.fireDrain * dt));
+        if (infFire) this.fire = M.fireMax;
+        else this.fire = Math.max(0, this.fire - M.fireDrain * dt);
         this.fireDelay = 0.7;
         this.emitFire(dt, In.mouse.right && In.mouse.moved && !demo);
       } else {
         this.atomicBeam = null;
         this.firing = false;
-        if (this.fireDelay > 0) this.fireDelay -= dt;
+        if (infFire) this.fire = M.fireMax;
+        else if (this.fireDelay > 0) this.fireDelay -= dt;
         else this.fire = Math.min(M.fireMax, this.fire + M.fireRegen * dt);
       }
       MG.Audio.setFire(this.firing);
@@ -700,21 +949,22 @@
           aimDist = MG.clamp(d, 36, 125);
         }
       }
-      const speed = 135;
-      const flight = MG.clamp(aimDist / speed, 0.32, 0.85);
+      const od = this.isOverdrive();
+      const speed = od ? 172 : 135;
+      const flight = MG.clamp(aimDist / speed, 0.26, 0.85);
       const baseVz = -(port.z - 4) / flight;
-      this.fireAcc += dt * 135;
+      this.fireAcc += dt * (od ? 185 : 135);
       while (this.fireAcc >= 1) {
         this.fireAcc -= 1;
-        const spread = MG.rr(-0.21, 0.21);
+        const spread = MG.rr(od ? -0.24 : -0.21, od ? 0.24 : 0.21);
         const a = dirA + spread;
-        const s = speed * MG.rr(0.84, 1.14);
+        const s = speed * MG.rr(0.84, 1.16);
         const vz = baseVz + MG.rr(-22, 26);
         MG.Particles.add(
           PT.FIRE,
           port.x + MG.rr(-1.4, 1.4), port.y + MG.rr(-1.4, 1.4), port.z + MG.rr(-1.4, 1.4),
           port.vx + Math.cos(a) * s, port.vy + Math.sin(a) * s, vz,
-          MG.rr(0.55, 0.9), MG.rr(2.2, 3.8)
+          MG.rr(0.55, 0.92), MG.rr(od ? 2.6 : 2.2, od ? 4.4 : 3.8)
         );
       }
     }
@@ -737,15 +987,20 @@
           }
           this.x += nx * pen; this.y += ny * pen;
           const into = Math.max(0, -(this.vx * nx + this.vy * ny));
-          const mult = this.sprinting ? 3.0 : 1.0;
+          const OD = MG.OVERDRIVE || {}, od = this.isOverdrive();
+          const dmgMul = od ? (OD.damageMultiplier ?? 1.5) : 1;
+          const mult = (this.sprinting ? 3.0 : 1.0) * dmgMul;
           const dmg = (18 + Math.max(into, spd * 0.5) * 1.4) * mult * dt;
           o.damage(dmg, -nx, -ny, 'ram');
           if (this.sprinting && into > 18) {
+            // 冲撞 → 甩尾 / 挥爪 连携识别窗口
+            this.lastSkill = 'ram';
+            this.skillChainT = 0.9;
             this.ramRecoil = Math.min(1, this.ramRecoil + dt * 8);
             this.vSquashY -= dt * 10;
             if (this.ramShakeCD <= 0) {
               this.ramShakeCD = 0.18;
-              MG.Cam.addShake(0.11);
+              MG.Cam.addShake(0.11 * (od ? (OD.shakeMul ?? 1.15) : 1));
             }
             if (Math.random() < dt * 9) MG.Audio.play('crack');
           }

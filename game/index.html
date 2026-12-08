@@ -28,27 +28,92 @@
     <div id="counts"></div>
     <div class="meta-bar">
       <span id="biome-tag">现代都会</span>
-      <button id="theme-btn" type="button">主题: 晴空白天 [T]</button>
+      <button id="theme-btn" type="button">09:30 清晨·自动 [T]</button>
+      <button id="weather-btn" type="button">☀ 晴朗 [Y]</button>
     </div>
   </div>
+  <div id="timer-box">
+    <div id="timer-stage">阶段 I · 城市预热</div>
+    <div id="timer-val">03:00</div>
+    <button id="sandbox-switch" class="hidden" type="button">开启 180s 暴走局</button>
+  </div>
+  <div id="od-banner" class="hidden"></div>
   <div id="combo"></div>
   <canvas id="minimap" width="140" height="140"></canvas>
-  <div id="help">WASD 移动 · Shift 冲撞 · 左键/J 左右挠击 · 右键/K 喷火 · F/L 甩尾 · 空格 跺脚裂地 · R 咆哮 · G/U 原子吐息 · T 主题 · Q/E 旋转 · N 重建 · ` 调试</div>
+  <div id="help">WASD 移动 · Shift 冲撞 · 左键/J 左右挠击 · 右键/K 喷火 · F/L 甩尾 · 空格 跺脚裂地 · R 咆哮 · G/U 原子吐息 · T 昼夜 · Y 天气 · Q/E 旋转 · N 重建</div>
+</div>
+
+<div id="result-modal" class="hidden">
+  <div class="res-card">
+    <div class="res-head">
+      <div class="res-head-left">
+        <span id="res-mode-badge">🔥 暴走模式 · 180s 战报</span>
+        <span id="res-seed-tag">SEED #0</span>
+      </div>
+      <div class="res-head-right">
+        <span id="res-new-badge" class="hidden">NEW RECORD!</span>
+        <span id="res-rank-badge">排名 #1</span>
+      </div>
+    </div>
+    <div class="res-hero">
+      <div class="res-hero-main">
+        <label>最终总分 FINAL SCORE</label>
+        <div id="res-score">0</div>
+      </div>
+      <div class="res-hero-best">
+        <label>本榜最高 BEST</label>
+        <div id="res-best">0</div>
+      </div>
+    </div>
+    <div class="res-stats">
+      <div class="stat-box"><label>最高连击</label><b id="res-combo">0</b></div>
+      <div class="stat-box"><label>摧毁建筑</label><b id="res-bld">0</b></div>
+      <div class="stat-box"><label>摧毁车辆</label><b id="res-car">0</b></div>
+      <div class="stat-box"><label>摧毁地标</label><b id="res-landmark">0</b></div>
+      <div class="stat-box"><label>连锁破坏</label><b id="res-chain">0</b></div>
+      <div class="stat-box od"><label>🔥 暴走阶段得分</label><b id="res-od-score">0</b></div>
+    </div>
+    <div class="res-lb">
+      <div class="lb-tabs">
+        <button id="tab-lb-od" class="lb-tab active" type="button">🏆 个人暴走最高榜</button>
+        <button id="tab-lb-daily" class="lb-tab" type="button">📅 今日统一挑战榜</button>
+      </div>
+      <div id="res-lb-rows" class="lb-rows"></div>
+    </div>
+    <div class="res-actions">
+      <button id="res-retry" class="res-btn primary" type="button">🔥 再来一局 [Enter]</button>
+      <button id="res-daily" class="res-btn daily" type="button">📅 挑战今日种子</button>
+      <button id="res-sandbox" class="res-btn sandbox" type="button">🏙 自由沙盒漫游</button>
+    </div>
+  </div>
 </div>
 
 <div id="screen">
   <div class="title">
     <h1>怪兽暴走</h1>
-    <h2>像素都市 · 沙盒 DEMO</h2>
+    <h2>像素都市 · 180s 终极暴走 &amp; 自由沙盒</h2>
   </div>
   <p id="loading">正在生成像素素材…</p>
-  <button id="start" class="hidden" type="button">开始暴走</button>
+  <div id="mode-row" class="mode-row hidden">
+    <button id="start" class="mode-btn primary" data-mode="overdrive" type="button">
+      <span class="m-title">🔥 暴走模式 · 180s</span>
+      <span class="m-sub">最后 15 秒终极暴走 ×2.0 · 冲击最高分</span>
+    </button>
+    <button id="start-daily" class="mode-btn daily" data-mode="daily" type="button">
+      <span class="m-title">📅 每日挑战</span>
+      <span class="m-sub" id="daily-sub">今日统一城市 Seed · 同图公平冲榜</span>
+    </button>
+    <button id="start-sandbox" class="mode-btn sandbox" data-mode="sandbox" type="button">
+      <span class="m-title">🏙 自由沙盒</span>
+      <span class="m-sub">无时间限制 · 自由漫游无限拆城</span>
+    </button>
+  </div>
   <div class="keys">
     <div><b>WASD</b>移动</div><div><b>Shift</b>冲撞</div>
     <div><b>左键 / J</b>左右挥爪挠击</div><div><b>右键 / K</b>持续喷火</div>
     <div><b>空格</b>跺脚裂地</div><div><b>F / L</b>火焰甩尾</div>
     <div><b>R</b>咆哮</div><div><b>G / U</b>原子吐息</div>
-    <div><b>T</b>切换主题</div><div><b>Q / E</b>旋转镜头</div>
+    <div><b>T / Y</b>昼夜 / 天气</div><div><b>Q / E</b>旋转镜头</div>
   </div>
   <div class="tool-links">
     <a href="tools/debug.html">白底调试沙盒</a>
@@ -75,6 +140,7 @@ window.addEventListener('unhandledrejection', function (e) {
 <script src="src/core.js"></script>
 <script src="src/voxel.js"></script>
 <script src="src/assets.js"></script>
+<script src="src/sky.js"></script>
 <script src="src/render.js"></script>
 <script src="src/world.js"></script>
 <script src="src/particles.js"></script>

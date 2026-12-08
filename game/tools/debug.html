@@ -167,6 +167,34 @@
   }
   #toast.show { opacity: 1; }
 
+  /* OVERDRIVE 模拟倒计时浮标与结算预览卡 */
+  #od-sim-hud {
+    position: absolute; left: 50%; top: 16px; transform: translateX(-50%);
+    padding: 7px 18px; border-radius: 12px; z-index: 15; text-align: center;
+    background: linear-gradient(180deg, #7f1d1d, #450a0a); color: #fef08a;
+    border: 2px solid #fb923c; box-shadow: 0 6px 20px rgba(234, 88, 12, 0.35);
+    pointer-events: none; min-width: 190px;
+  }
+  #od-sim-hud .t-tag { font-size: 10.5px; font-weight: 800; letter-spacing: 1px; color: #fdba74; }
+  #od-sim-hud .t-val { font-size: 26px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.1; color: #fde047; }
+  #od-sim-hud .t-sub { font-size: 11px; color: #fed7aa; font-weight: 700; }
+  #od-sim-modal {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(3px); z-index: 40;
+  }
+  .sim-card {
+    width: min(420px, 92vw); padding: 18px 20px; background: #fff; border-radius: 16px;
+    border: 1px solid rgba(15, 23, 42, 0.12); box-shadow: 0 20px 48px rgba(15, 23, 42, 0.2);
+  }
+  .sim-card h3 { margin: 0 0 4px; font-size: 17px; color: #c2410c; display: flex; justify-content: space-between; align-items: center; }
+  .sim-score { font-size: 34px; font-weight: 900; color: #ea580c; font-variant-numeric: tabular-nums; margin: 6px 0 10px; }
+  .sim-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 14px; }
+  .sim-cell { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px; padding: 7px 9px; font-size: 11px; color: var(--muted); }
+  .sim-cell b { display: block; font-size: 16px; color: var(--ink); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .sim-cell.hot { background: #fff7ed; border-color: #fed7aa; color: #9a3412; }
+  .sim-cell.hot b { color: #ea580c; }
+  button.chip.od-on { background: #ea580c; color: #fff; border-color: #ea580c; box-shadow: 0 3px 10px rgba(234, 88, 12, 0.3); }
+
   #loading {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     background: rgba(245, 246, 250, 0.92); z-index: 20;
@@ -196,6 +224,44 @@
 <div id="panel-wrap">
   <button id="toggle-btn" type="button">收起面板 (`)</button>
   <aside id="panel" class="card">
+    <!-- OVERDRIVE 终极暴走调试模块 -->
+    <div class="sec" id="sec-overdrive">
+      <div class="sec-title">
+        <span style="color:#c2410c">🔥 OVERDRIVE 终极暴走调试</span>
+        <div>
+          <button class="mini" id="btn-od-export" style="color:#ea580c">导出配置</button> ·
+          <button class="mini" id="btn-od-reset">默认</button>
+        </div>
+      </div>
+      <div class="btn-grid c2">
+        <button class="chip" id="btn-od-toggle">开启/关闭暴走</button>
+        <button class="chip" id="btn-od-perm">永久暴走: 关</button>
+      </div>
+      <div class="btn-grid">
+        <button class="chip warn" id="btn-od-sim15">模拟最后 15s</button>
+        <button class="chip warn" id="btn-od-sim5">模拟最后 5s</button>
+        <button class="chip" id="btn-od-settle">模拟游戏结算</button>
+      </div>
+      <div class="slider-row"><label>暴走时长 s</label><input id="sl-od-dur" type="range" min="5" max="45" step="1" value="15"><span class="v" id="v-od-dur">15s</span></div>
+      <div class="slider-row"><label>动画速度</label><input id="sl-od-anim" type="range" min="1" max="3" step="0.05" value="2"><span class="v" id="v-od-anim">2.00</span></div>
+      <div class="slider-row"><label>移动速度</label><input id="sl-od-move" type="range" min="1" max="2.5" step="0.05" value="1.5"><span class="v" id="v-od-move">1.50</span></div>
+      <div class="slider-row"><label>转身速度</label><input id="sl-od-rot" type="range" min="1" max="2.5" step="0.05" value="1.5"><span class="v" id="v-od-rot">1.50</span></div>
+      <div class="slider-row"><label>前摇倍率</label><input id="sl-od-wind" type="range" min="0.2" max="1" step="0.05" value="0.5"><span class="v" id="v-od-wind">0.50</span></div>
+      <div class="slider-row"><label>后摇倍率</label><input id="sl-od-rec" type="range" min="0.1" max="1" step="0.05" value="0.25"><span class="v" id="v-od-rec">0.25</span></div>
+      <div class="slider-row"><label>冷却倍率</label><input id="sl-od-cd" type="range" min="0.05" max="1" step="0.05" value="0.2"><span class="v" id="v-od-cd">0.20</span></div>
+      <div class="slider-row"><label>伤害倍率</label><input id="sl-od-dmg" type="range" min="1" max="3.5" step="0.1" value="1.5"><span class="v" id="v-od-dmg">1.50</span></div>
+      <div class="slider-row"><label>得分倍率</label><input id="sl-od-scr" type="range" min="1" max="5" step="0.5" value="2"><span class="v" id="v-od-scr">2.00</span></div>
+      <div class="slider-row"><label>残影强度</label><input id="sl-od-ghost" type="range" min="0" max="1.2" step="0.05" value="0.65"><span class="v" id="v-od-ghost">0.65</span></div>
+      <div class="slider-row"><label>背刺发光</label><input id="sl-od-glow" type="range" min="0" max="1.6" step="0.05" value="1"><span class="v" id="v-od-glow">1.00</span></div>
+      <div class="slider-row"><label>粒子密度</label><input id="sl-od-ptc" type="range" min="0" max="2.5" step="0.1" value="1"><span class="v" id="v-od-ptc">1.00</span></div>
+      <div class="slider-row"><label>屏幕震动</label><input id="sl-od-shk" type="range" min="0" max="2.5" step="0.05" value="1.15"><span class="v" id="v-od-shk">1.15</span></div>
+      <div class="slider-row"><label>音效音量</label><input id="sl-od-sfx" type="range" min="0.2" max="1.5" step="0.05" value="1"><span class="v" id="v-od-sfx">1.00</span></div>
+      <div class="checks" style="margin-top:2px">
+        <label><input id="opt-od-cancel" type="checkbox" checked>命中取消后摇</label>
+        <label><input id="opt-od-buf" type="checkbox" checked>预输入缓冲</label>
+      </div>
+    </div>
+
     <!-- 眼睛样式与大小（实时） -->
     <div class="sec">
       <div class="sec-title">
@@ -370,6 +436,30 @@
   <b>WASD</b> 移动 · <b>Shift</b> 冲撞 · <b>左键/J</b> 左右挠击 · <b>右键/K</b> 喷火 · <b>F/L</b> 火焰甩尾 · <b>空格</b> 跺脚裂地 · <b>R</b> 咆哮 · <b>G/U</b> 原子吐息 · <b>Q/E</b> 旋转 · <b>滚轮</b> 缩放 · <b>N</b> 重置 · <b>`</b> 面板
 </div>
 <div id="toast"></div>
+<div id="od-sim-hud" class="hidden">
+  <div class="t-tag" id="od-sim-tag">🔥 OVERDRIVE 模拟</div>
+  <div class="t-val" id="od-sim-val">15.0s</div>
+  <div class="t-sub" id="od-sim-sub">得分 0 · 连击 0×</div>
+</div>
+<div id="od-sim-modal" class="hidden">
+  <div class="sim-card">
+    <h3><span>🔥 暴走结算模拟预览</span><span id="sim-rank" style="font-size:12px;color:#64748b">STUDIO RUN</span></h3>
+    <div style="font-size:11px;color:#64748b;font-weight:700">最终总分 FINAL SCORE</div>
+    <div class="sim-score" id="sim-score">0</div>
+    <div class="sim-grid">
+      <div class="sim-cell">最高连击<b id="sim-combo">0</b></div>
+      <div class="sim-cell">摧毁建筑<b id="sim-bld">0</b></div>
+      <div class="sim-cell">摧毁车辆<b id="sim-car">0</b></div>
+      <div class="sim-cell">摧毁地标<b id="sim-lm">0</b></div>
+      <div class="sim-cell">连锁破坏<b id="sim-chain">0</b></div>
+      <div class="sim-cell hot">🔥 暴走阶段分<b id="sim-od">0</b></div>
+    </div>
+    <div class="btn-grid c2">
+      <button class="chip od-on" id="btn-sim-again" type="button">再试最后 15s</button>
+      <button class="chip" id="btn-sim-close" type="button">关闭结算预览</button>
+    </div>
+  </div>
+</div>
 <div id="loading">正在生成像素素材… 0%</div>
 <div id="err" class="hidden"></div>
 
@@ -408,6 +498,9 @@ window.addEventListener('unhandledrejection', function (e) {
   let autoOrbit = false, camVel = 0, midDragX = null;
   let showGrid = true, showGizmo = true, carsDrive = false, pedsActive = true, rigidCompare = false;
   let audioUnlocked = false, toastTimer = 0;
+  let permOverdrive = false;
+  const odSim = { active: false, finishing: false, finishWait: 0, timeLeft: 0, lastSec: 99 };
+  MG.Game = { mode: 'overdrive', timed: false, timeLeft: 180 };
   MG.DEBUG_INF_FIRE = true;
 
   function showToast(msg) {
@@ -718,8 +811,41 @@ window.addEventListener('unhandledrejection', function (e) {
     }
 
     const runSim = !paused || stepOnce;
-    const simDt = stepOnce ? (1 / 60) : dt * timeScale;
+    let simDt = stepOnce ? (1 / 60) : dt * timeScale;
     stepOnce = false;
+
+    if (runSim && odSim.active) {
+      if (odSim.finishing) {
+        odSim.finishWait += dt;
+        simDt *= 0.42;
+        $('od-sim-tag').textContent = '⏱ 压哨慢镜头结算…';
+        $('od-sim-val').textContent = '0.0s';
+        const hasCollapse = W.buildings.some((b) => b.state === 'collapsing') || (W.slabs && W.slabs.length > 0);
+        if (odSim.finishWait >= 1.5 || (odSim.finishWait >= 0.45 && !hasCollapse)) {
+          openSimSettlement();
+        }
+      } else {
+        odSim.timeLeft = Math.max(0, odSim.timeLeft - dt);
+        MG.Game.timeLeft = odSim.timeLeft;
+        $('od-sim-tag').textContent = `🔥 OVERDRIVE ×${(MG.OVERDRIVE.scoreMultiplier || 2).toFixed(1)}`;
+        $('od-sim-val').textContent = odSim.timeLeft.toFixed(1) + 's';
+        $('od-sim-sub').textContent = `得分 ${MG.Score.value.toLocaleString('en-US')} · 连击 ${MG.Score.combo} (×${MG.Score.effectiveMult().toFixed(1)})`;
+        if (odSim.timeLeft > 0 && odSim.timeLeft <= 5.0) {
+          const sec = Math.ceil(odSim.timeLeft);
+          if (sec < odSim.lastSec) {
+            odSim.lastSec = sec;
+            MG.Audio.play('tick', 1.0, (6 - sec) * 1.15);
+          }
+        }
+        if (odSim.timeLeft <= 0) {
+          odSim.finishing = true;
+          odSim.finishWait = 0;
+          m.inputLocked = true;
+          MG.Audio.setFire(false);
+          MG.Audio.play('finish', 1.0);
+        }
+      }
+    }
 
     if (runSim) {
       if (MG.hitstop > 0) {
@@ -944,7 +1070,152 @@ window.addEventListener('unhandledrejection', function (e) {
     document.querySelectorAll('#spawn-btns button').forEach((b) => { b.onclick = () => spawnInFront(b.dataset.sp); });
     $('btn-home').onclick = () => { const m = MG.World.monster; m.x = CX; m.y = CY; m.vx = m.vy = 0; m.heading = Math.PI * 0.5; };
     $('btn-clean').onclick = paintStudioGround;
-    $('btn-reset').onclick = () => { buildStudioScene(false); centerCamOnMonster(true); };
+    $('btn-reset').onclick = () => {
+      buildStudioScene(false);
+      centerCamOnMonster(true);
+      if (permOverdrive && MG.World.monster) MG.World.monster.activateOverdrive(true);
+      syncOdButtons();
+    };
+    bindOverdriveUI();
+  }
+
+  function syncOdButtons() {
+    const m = MG.World && MG.World.monster;
+    const on = !!(m && m.isOverdrive && m.isOverdrive());
+    $('btn-od-toggle').classList.toggle('od-on', on);
+    $('btn-od-toggle').textContent = on ? '🔥 暴走中 (点击关闭)' : '开启/关闭暴走';
+    $('btn-od-perm').classList.toggle('od-on', permOverdrive);
+    $('btn-od-perm').textContent = permOverdrive ? '永久暴走: 开' : '永久暴走: 关';
+  }
+
+  function startOdSim(seconds) {
+    const m = MG.World && MG.World.monster;
+    if (!m) return;
+    MG.Audio.unlock(); audioUnlocked = true;
+    $('od-sim-modal').classList.add('hidden');
+    MG.Score.reset();
+    m.inputLocked = false;
+    m.activateOverdrive(false);
+    odSim.active = true;
+    odSim.finishing = false;
+    odSim.finishWait = 0;
+    odSim.timeLeft = seconds;
+    odSim.lastSec = 99;
+    MG.Game.timed = true;
+    MG.Game.timeLeft = seconds;
+    $('od-sim-hud').classList.remove('hidden');
+    syncOdButtons();
+    showToast(`开始模拟最后 ${seconds} 秒终极暴走！`);
+  }
+
+  function openSimSettlement() {
+    const m = MG.World && MG.World.monster;
+    odSim.active = false;
+    odSim.finishing = false;
+    MG.Game.timed = false;
+    $('od-sim-hud').classList.add('hidden');
+    if (m) {
+      m.inputLocked = false;
+      if (!permOverdrive) m.deactivateOverdrive();
+    }
+    const S = MG.Score, c = S.counts;
+    $('sim-score').textContent = S.value.toLocaleString('en-US');
+    $('sim-combo').textContent = S.maxCombo + 'x';
+    $('sim-bld').textContent = String(c.bld);
+    $('sim-car').textContent = String(c.car);
+    $('sim-lm').textContent = String(c.landmark || 0);
+    $('sim-chain').textContent = String(c.chain || 0);
+    $('sim-od').textContent = (S.overdriveScore || 0).toLocaleString('en-US');
+    $('od-sim-modal').classList.remove('hidden');
+    syncOdButtons();
+  }
+
+  function bindOverdriveUI() {
+    const OD = MG.OVERDRIVE;
+    const defs = [
+      ['sl-od-dur',   'v-od-dur',   'duration',           0, 's'],
+      ['sl-od-anim',  'v-od-anim',  'animationSpeed',     2, ''],
+      ['sl-od-move',  'v-od-move',  'movementSpeed',      2, ''],
+      ['sl-od-rot',   'v-od-rot',   'rotationSpeed',      2, ''],
+      ['sl-od-wind',  'v-od-wind',  'windupMultiplier',   2, ''],
+      ['sl-od-rec',   'v-od-rec',   'recoveryMultiplier', 2, ''],
+      ['sl-od-cd',    'v-od-cd',    'cooldownMultiplier', 2, ''],
+      ['sl-od-dmg',   'v-od-dmg',   'damageMultiplier',   2, ''],
+      ['sl-od-scr',   'v-od-scr',   'scoreMultiplier',    2, ''],
+      ['sl-od-ghost', 'v-od-ghost', 'afterimageStrength', 2, ''],
+      ['sl-od-glow',  'v-od-glow',  'spineGlow',          2, ''],
+      ['sl-od-ptc',   'v-od-ptc',   'particleDensity',    2, ''],
+      ['sl-od-shk',   'v-od-shk',   'shakeMul',           2, ''],
+      ['sl-od-sfx',   'v-od-sfx',   'sfxVolume',          2, ''],
+    ];
+    const syncSliders = () => {
+      for (const [sid, vid, key, dec, suf] of defs) {
+        const v = OD[key];
+        $(sid).value = v;
+        $(vid).textContent = (dec === 0 ? Math.round(v) : Number(v).toFixed(dec)) + suf;
+      }
+      $('opt-od-cancel').checked = OD.animationCancel !== false;
+      $('opt-od-buf').checked = OD.inputBuffer !== false;
+    };
+    for (const [sid, vid, key, dec, suf] of defs) {
+      $(sid).oninput = (e) => {
+        OD[key] = parseFloat(e.target.value);
+        $(vid).textContent = (dec === 0 ? Math.round(OD[key]) : OD[key].toFixed(dec)) + suf;
+      };
+    }
+    $('opt-od-cancel').onchange = (e) => { OD.animationCancel = e.target.checked; };
+    $('opt-od-buf').onchange = (e) => { OD.inputBuffer = e.target.checked; };
+    syncSliders();
+
+    $('btn-od-toggle').onclick = () => {
+      const m = MG.World.monster; if (!m) return;
+      MG.Audio.unlock(); audioUnlocked = true;
+      if (m.isOverdrive()) {
+        permOverdrive = false;
+        odSim.active = false;
+        MG.Game.timed = false;
+        $('od-sim-hud').classList.add('hidden');
+        m.inputLocked = false;
+        m.deactivateOverdrive();
+        showToast('已关闭终极暴走');
+      } else {
+        m.inputLocked = false;
+        m.activateOverdrive(false);
+        showToast('🔥 已激活 OVERDRIVE 终极暴走！');
+      }
+      syncOdButtons();
+    };
+    $('btn-od-perm').onclick = () => {
+      const m = MG.World.monster; if (!m) return;
+      MG.Audio.unlock(); audioUnlocked = true;
+      permOverdrive = !permOverdrive;
+      odSim.active = false;
+      MG.Game.timed = false;
+      $('od-sim-hud').classList.add('hidden');
+      m.inputLocked = false;
+      if (permOverdrive) { m.activateOverdrive(false); showToast('🔥 永久暴走已开启'); }
+      else { m.deactivateOverdrive(); showToast('永久暴走已关闭'); }
+      syncOdButtons();
+    };
+    $('btn-od-sim15').onclick = () => startOdSim(OD.duration || 15);
+    $('btn-od-sim5').onclick = () => startOdSim(5);
+    $('btn-od-settle').onclick = () => openSimSettlement();
+    $('btn-sim-again').onclick = () => startOdSim(OD.duration || 15);
+    $('btn-sim-close').onclick = () => { $('od-sim-modal').classList.add('hidden'); };
+
+    $('btn-od-reset').onclick = () => {
+      Object.assign(OD, MG.OVERDRIVE_DEFAULT);
+      syncSliders();
+      showToast('已恢复 OVERDRIVE 默认参数');
+    };
+    $('btn-od-export').onclick = () => {
+      const txt = JSON.stringify(OD, null, 2);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => showToast('OVERDRIVE 配置 JSON 已复制')).catch(() => prompt('复制 OVERDRIVE 配置 JSON：', txt));
+      } else {
+        prompt('复制 OVERDRIVE 配置 JSON：', txt);
+      }
+    };
   }
 
   function boot() {
@@ -994,6 +1265,11 @@ window.addEventListener('unhandledrejection', function (e) {
       if (qs.has('focus') && qs.get('focus') === 'tower') {
         MG.World.monster.x = 278; MG.World.monster.y = 212;
         MG.Cam.x = 278; MG.Cam.y = 148; MG.Cam.update(1, 278, 148);
+      }
+      if (qs.get('od') === '1') {
+        permOverdrive = true;
+        MG.World.monster.activateOverdrive(false);
+        syncOdButtons();
       }
       if (qs.has('act')) {
         const m = MG.World.monster, act = qs.get('act');

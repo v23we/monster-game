@@ -17,14 +17,58 @@ window.MG = window.MG || {};
     monster: {
       radius: 11, speed: 34, sprint: 66, turnRate: 3.2,
       fireMax: 100, fireDrain: 20, fireRegen: 24,
-      stompCD: 3.5, tailCD: 2.2, roarCD: 6,
+      stompCD: 4.0, tailCD: 2.5, roarCD: 8.0,
     },
+  };
+
+  // ---------- 终极暴走（OVERDRIVE）集中参数配置 ----------
+  MG.OVERDRIVE_DEFAULT = {
+    enabled: true,
+    totalTime: 180,          // 单局总时长 180s
+    duration: 15,            // 最后 15s 进入终极暴走
+    animationSpeed: 2.0,     // 动作播放名义倍率（与前后摇倍率协同，不重复叠乘）
+    movementSpeed: 1.5,      // 移动速度 ×1.5
+    rotationSpeed: 1.5,      // 转身速度 ×1.5
+    windupMultiplier: 0.5,   // 攻击前摇 ×0.5
+    recoveryMultiplier: 0.25,// 攻击后摇 ×0.25
+    cooldownMultiplier: 0.2, // 技能冷却 ×0.2（甩尾0.5s / 跺脚0.8s / 咆哮1.6s）
+    damageMultiplier: 1.5,   // 攻击伤害 ×1.5
+    scoreMultiplier: 2.0,    // 得分倍率 ×2.0（叠满连击达 ×10.0）
+    infiniteFire: true,      // 喷火零能耗
+    resetCooldowns: true,    // 激活瞬间重置全部普通技能冷却
+    animationCancel: true,   // 命中确认取消后摇
+    inputBuffer: true,       // 预输入缓冲自动衔接
+    bufferWindow: 0.18,      // 输入缓冲窗口（秒）
+    afterimageStrength: 0.65,// 像素残影强度
+    spineGlow: 1.0,          // 红背棘与眼睛过载发光强度
+    particleDensity: 1.0,    // 身体能量粒子密度
+    shakeMul: 1.15,          // 重击镜头震动倍率
+    sfxVolume: 1.0,          // 暴走专属音效音量
+  };
+  MG.OVERDRIVE = Object.assign({}, MG.OVERDRIVE_DEFAULT);
+  MG.overdriveActive = false;
+
+  // 每日挑战统一城市 Seed（按本地或 UTC 日期 YYYYMMDD 生成确定性正整数）
+  MG.getDailyInfo = function () {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const dateStr = `${y}-${m}-${day}`;
+    const num = parseInt(`${y}${m}${day}`, 10);
+    const seed = ((Math.imul(num, 2654435761) ^ 0x5a7f3c91) >>> 0) || num;
+    return { dateStr, seed };
   };
 
   // ---------- 数学 ----------
   MG.clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   MG.lerp = (a, b, t) => a + (b - a) * t;
-  MG.wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+  MG.wrap = (a) => {
+    if (!Number.isFinite(a)) return 0;
+    const TWO_PI = Math.PI * 2;
+    a = (a + Math.PI) % TWO_PI;
+    return a < 0 ? a + Math.PI : a - Math.PI;
+  };
   MG.rr = (a, b) => a + (b - a) * Math.random();
   MG.ri = (a, b) => Math.floor(a + (b - a + 1) * Math.random());
   MG.pick = (arr) => arr[Math.floor(Math.random() * arr.length)];

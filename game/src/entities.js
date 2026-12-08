@@ -7,17 +7,28 @@
   // 太阳投影方向（世界坐标，与 voxel.js 左上来光一致：阴影投向右下）
   const SUN_X = 0.28, SUN_Y = 0.34;
 
-  // 绘制轴对齐矩形沿太阳向量拉伸的精确 3D 地面投影（凸包六边形）
+  // 绘制轴对齐矩形沿太阳向量拉伸的精确 3D 地面投影（支持昼夜东西向太阳动态扫影！）
   function boxShadow(ctx, x, y, hx, hy, h) {
     if (h <= 0.5) return;
-    const dx = h * SUN_X, dy = h * SUN_Y;
+    const sx = (MG.Sky && MG.Sky.active) ? MG.Sky.sunX : SUN_X;
+    const sy = (MG.Sky && MG.Sky.active) ? MG.Sky.sunY : SUN_Y;
+    const dx = h * sx, dy = h * sy;
     const x0 = x - hx, x1 = x + hx, y0 = y - hy, y1 = y + hy;
-    ctx.moveTo(x1, y0);
-    ctx.lineTo(x1 + dx, y0 + dy);
-    ctx.lineTo(x1 + dx, y1 + dy);
-    ctx.lineTo(x0 + dx, y1 + dy);
-    ctx.lineTo(x0, y1);
-    ctx.lineTo(x1, y1);
+    if (dx >= 0) {
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y0);
+      ctx.lineTo(x1 + dx, y0 + dy);
+      ctx.lineTo(x1 + dx, y1 + dy);
+      ctx.lineTo(x0 + dx, y1 + dy);
+      ctx.lineTo(x0, y1);
+    } else {
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y0);
+      ctx.lineTo(x1, y1);
+      ctx.lineTo(x1 + dx, y1 + dy);
+      ctx.lineTo(x0 + dx, y1 + dy);
+      ctx.lineTo(x0 + dx, y0 + dy);
+    }
     ctx.closePath();
   }
 
@@ -38,39 +49,112 @@
     ctx.arc(x, y, r, 0, Math.PI * 2);
   }
 
-  // ================= 计分与连击 =================
+  // ================= 计分、暴走倍率与排行榜 =================
+  const CHAIN_RE = /多米诺|连环|飞层|飞击|传染|连锁|连招/;
   const Score = (MG.Score = {
-    value: 0, best: 0, combo: 0, comboTimer: 0, mult: 1,
-    counts: { bld: 0, blk: 0, car: 0, ped: 0, prop: 0 },
+    value: 0, best: 0, combo: 0, maxCombo: 0, comboTimer: 0, mult: 1,
+    overdriveScore: 0, scoreLocked: false,
+    counts: { bld: 0, blk: 0, car: 0, ped: 0, prop: 0, landmark: 0, chain: 0 },
+    _dirtyBest: false, _saveCD: 0,
     init() {
       try { this.best = parseInt(localStorage.getItem('mg_best') || '0', 10) || 0; } catch (_) {}
+      if (!this._boundUnload) {
+        this._boundUnload = true;
+        window.addEventListener('beforeunload', () => this.flushBest());
+        document.addEventListener('visibilitychange', () => { if (document.hidden) this.flushBest(); });
+      }
+    },
+    flushBest() {
+      if (!this._dirtyBest) return;
+      this._dirtyBest = false;
+      try { localStorage.setItem('mg_best', String(this.best)); } catch (_) {}
     },
     reset() {
-      this.value = 0; this.combo = 0; this.comboTimer = 0; this.mult = 1;
-      this.counts = { bld: 0, blk: 0, car: 0, ped: 0, prop: 0 };
+      this.flushBest();
+      this.value = 0; this.combo = 0; this.maxCombo = 0; this.comboTimer = 0; this.mult = 1;
+      this.overdriveScore = 0; this.scoreLocked = false;
+      this.counts = { bld: 0, blk: 0, car: 0, ped: 0, prop: 0, landmark: 0, chain: 0 };
     },
-    add(base, kind, x, y, z, label) {
+    effectiveMult() {
+      const odMul = (MG.overdriveActive && MG.OVERDRIVE && MG.OVERDRIVE.enabled) ? (MG.OVERDRIVE.scoreMultiplier || 2) : 1;
+      return this.mult * odMul;
+    },
+    add(base, kind, x, y, z, label, isChain) {
+      if (this.scoreLocked) return 0;
       this.combo++;
+      if (this.combo > this.maxCombo) this.maxCombo = this.combo;
       this.comboTimer = 3.2;
       this.mult = Math.min(5, 1 + Math.floor(this.combo / 5) * 0.5);
-      const pts = Math.round(base * this.mult);
+      if (this.combo >= 5 && this.combo % 5 === 0 && MG.Audio) {
+        MG.Audio.play('comboUp', 0.9, Math.min(20, this.combo * 0.5));
+      }
+      const odMul = (MG.overdriveActive && MG.OVERDRIVE && MG.OVERDRIVE.enabled) ? (MG.OVERDRIVE.scoreMultiplier || 2) : 1;
+      const pts = Math.round(base * this.mult * odMul);
       this.value += pts;
+      if (odMul > 1) this.overdriveScore += pts;
       if (this.value > this.best) {
         this.best = this.value;
-        try { localStorage.setItem('mg_best', String(this.best)); } catch (_) {}
+        this._dirtyBest = true;
       }
       if (kind && this.counts[kind] !== undefined) this.counts[kind]++;
+      if (isChain || (label && CHAIN_RE.test(label))) this.counts.chain++;
       if (x !== undefined) {
-        const big = base >= 200;
+        const big = base >= 200 || odMul > 1 && base >= 120;
         const txt = label ? `${label} +${pts}` : `+${pts}`;
-        const col = big ? '#ffe066' : kind === 'fire' ? '#ff8c3b' : kind === 'car' ? '#ff9f43' : kind === 'ped' ? '#8ff6ff' : '#ffffff';
+        const col = odMul > 1 && big ? '#ffcf5c' : big ? '#ffe066' : kind === 'fire' ? '#ff8c3b' : kind === 'car' ? '#ff9f43' : kind === 'ped' ? '#8ff6ff' : '#ffffff';
         MG.Particles.popup(x, y, z || 14, txt, col, big);
       }
+      return pts;
+    },
+    _lbKey(mode) {
+      if (mode === 'daily') {
+        const info = MG.getDailyInfo ? MG.getDailyInfo() : { dateStr: 'today' };
+        return 'mg_lb_daily_' + info.dateStr;
+      }
+      return 'mg_lb_overdrive';
+    },
+    getLeaderboard(mode) {
+      try {
+        const raw = localStorage.getItem(this._lbKey(mode));
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch (_) { return []; }
+    },
+    recordRun(mode, seed) {
+      this.flushBest();
+      const key = this._lbKey(mode);
+      const list = this.getLeaderboard(mode);
+      const prevTop = list.length ? list[0].score : 0;
+      const now = new Date();
+      const pad2 = (n) => String(n).padStart(2, '0');
+      const timeStr = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+      const entry = {
+        id: Date.now(),
+        score: this.value,
+        maxCombo: this.maxCombo,
+        bld: this.counts.bld,
+        car: this.counts.car,
+        landmark: this.counts.landmark,
+        chain: this.counts.chain,
+        odScore: this.overdriveScore,
+        seed: seed >>> 0,
+        time: timeStr,
+      };
+      list.push(entry);
+      list.sort((a, b) => b.score - a.score);
+      if (list.length > 8) list.length = 8;
+      try { localStorage.setItem(key, JSON.stringify(list)); } catch (_) {}
+      const rank = list.findIndex((x) => x.id === entry.id) + 1;
+      return { rank, list, isNewBest: this.value > prevTop, bestScore: list[0].score };
     },
     update(dt) {
       if (this.comboTimer > 0) {
         this.comboTimer -= dt;
         if (this.comboTimer <= 0) { this.combo = 0; this.mult = 1; }
+      }
+      if (this._dirtyBest) {
+        this._saveCD -= dt;
+        if (this._saveCD <= 0) { this._saveCD = 1.5; this.flushBest(); }
       }
     },
     pct() {
@@ -79,10 +163,22 @@
     },
   });
 
-  // ================= 顿帧与闪光（暴击 / 大招反馈） =================
+  // ================= 顿帧与闪光（暴击 / 大招反馈；暴走期缩短并节流连续顿帧保流畅节奏） =================
   MG.hitstop = 0;
+  let lastHitstopAt = 0;
   MG.triggerHitstop = function (dur, flashColor, flashAlpha) {
-    MG.hitstop = Math.max(MG.hitstop || 0, dur || 0.045);
+    const now = performance.now();
+    const od = !!MG.overdriveActive;
+    if (od && now - lastHitstopAt < 210) {
+      if (flashColor && MG.Render) {
+        MG.Render.flashColor = flashColor;
+        MG.Render.flashAlpha = Math.max(MG.Render.flashAlpha || 0, (flashAlpha || 0.2) * 0.7);
+      }
+      return;
+    }
+    lastHitstopAt = now;
+    const effDur = od ? Math.min(0.022, (dur || 0.045) * 0.5) : (dur || 0.045);
+    MG.hitstop = Math.max(MG.hitstop || 0, effDur);
     if (flashColor && MG.Render) {
       MG.Render.flashColor = flashColor;
       MG.Render.flashAlpha = Math.max(MG.Render.flashAlpha || 0, flashAlpha || 0.22);
@@ -100,12 +196,14 @@
   // ================= 统一范围冲击（爆炸 / 跺脚 / 甩尾） =================
   MG.blast = function (x, y, radius, dmg, kind, push) {
     const W = MG.World, r2 = radius * radius;
+    let hits = 0;
     const stat = W.grid.query(x - radius, y - radius, x + radius, y + radius);
     for (const o of stat) {
       if (o.box) {
         if (o.state !== 'ok') continue;
         const d2 = MG.distToBox2(x, y, o.x, o.y, o.hx, o.hy);
         if (d2 > r2) continue;
+        hits++;
         const fall = 1 - Math.sqrt(d2) / (radius * 1.2);
         const dx = o.x - x, dy = o.y - y, l = Math.hypot(dx, dy) || 1;
         o.damage(dmg * fall, dx / l, dy / l, kind);
@@ -113,6 +211,7 @@
       } else if (!o.gone) {
         const dx = o.x - x, dy = o.y - y, d = Math.hypot(dx, dy);
         if (d <= radius + o.rad) {
+          hits++;
           const l = d || 1;
           o.hit(kind, (dx / l) * (push || 50), (dy / l) * (push || 50));
         }
@@ -125,15 +224,18 @@
       const l = d || 1, fall = Math.max(0.35, 1 - d / (radius + 6));
       if (o.isCar) {
         if (o.gone) continue;
+        hits++;
         // 跺脚正脚底的车直接压扁，外圈冲击波才震飞；甩尾击飞的车辆会顺带引燃！
         if (kind === 'stomp' && d < 24 && o.state !== 'flat' && o.state !== 'wreck') o.flatten();
         else if (o.state !== 'flat') o.launch((dx / l) * (push || 70) * fall, (dy / l) * (push || 70) * fall, MG.rr(45, 85) * fall, kind === 'boom' || kind === 'tail');
         else if (kind === 'boom' || kind === 'tail') o.ignite();
       } else if (!o.dead) {
+        hits++;
         if ((kind === 'boom' && d > radius * 0.48) || (kind === 'tail' && d > radius * 0.36)) o.ignite(0, x, y);
         else o.kill(kind);
       }
     }
+    return hits;
   };
 
   // ================= 甩尾地面火环（碰人/车燃烧！） =================
@@ -767,6 +869,7 @@
         MG.blast(this.x, this.y, 70, 195, 'boom', 120);
         MG.scareNearby(this.x, this.y, 260);
       } else if (this.tpl.landmark) {
+        Score.counts.landmark++;
         const pts = this.tpl.pts || (this.tpl.kind === 'tvTower' ? 1600 : 1500);
         Score.add(pts, 'bld', this.x, this.y, Math.min(62, this.tpl.h * 0.6), this.tpl.label || '地标倒塌!');
         if (MG.addRage) MG.addRage(26);
@@ -1491,6 +1594,8 @@
           return;
         }
         if (p >= 1) {
+          this.pit = null;
+          this.pitT = 0;
           this.gone = true;
           if (!this.counted) {
             this.counted = true;
@@ -1651,6 +1756,10 @@
       if (this.dead) return;
       this.dead = true;
       this.onFire = 0;
+      this.fallingPit = null;
+      this.fallT = 0;
+      this.panic = 0;
+      this.alert = 0;
       // 卡通化表现："噗"一团小烟 + 彩色小星星，无血腥
       MG.Particles.smoke(this.x, this.y, 3, 2, 2.2);
       for (let i = 0; i < 4; i++) {
@@ -1664,19 +1773,29 @@
     update(dt) {
       if (this.dead) return;
       const W = MG.World, m = W.monster, S = W.size;
-      // 掉进地裂深坑动画：向裂口滑落并挣扎沉没！
+      // 掉进地裂深坑动画：向裂口滑落并挣扎沉没！（裂缝已消失则立刻脱困，死亡时必须清空 fallingPit 防复用幽灵加分！）
       if (this.fallingPit) {
+        if (this.fallingPit.gone) {
+          this.fallingPit = null;
+          this.fallT = 0;
+          return;
+        }
         this.fallT += dt;
         this.x += (this.fallingPit.x - this.x) * Math.min(1, dt * 6);
         this.y += (this.fallingPit.y - this.y) * Math.min(1, dt * 6);
-        this.turn += dt * 14;
+        this.turn = MG.wrap(this.turn + dt * 14);
         this.anim += dt * 28;
         if (this.fallT >= 0.52) {
+          const px = this.x, py = this.y;
           this.dead = true;
           this.onFire = 0;
-          Score.add(30, 'ped', this.x, this.y, 12, '掉入裂缝!');
+          this.fallingPit = null;
+          this.fallT = 0;
+          this.panic = 0;
+          this.alert = 0;
+          Score.add(30, 'ped', px, py, 12, '掉入裂缝!');
           if (MG.addRage) MG.addRage(1.5);
-          MG.Particles.smoke(this.x, this.y, 2, 1, 2.0);
+          MG.Particles.smoke(px, py, 2, 1, 2.0);
         }
         return;
       }

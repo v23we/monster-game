@@ -23,7 +23,7 @@
       return p;
     },
     popup(x, y, z, text, color, big) {
-      if (this.popups.length > 40) this.popups.shift();
+      if (this.popups.length >= 24) this.popups.shift();
       this.popups.push({ x, y, z, text, color: color || '#ffd34d', age: 0, big: !!big });
     },
     // 常用组合
@@ -208,6 +208,7 @@
       ctx.lineJoin = 'round';
       for (const t of this.popups) {
         Cam.project(t.x, t.y, t.z, tmp);
+        if (tmp.sx < -48 || tmp.sx > Cam.W + 48 || tmp.sy < -24 || tmp.sy > Cam.H + 24) continue;
         ctx.font = t.big ? 'bold 12px "Microsoft YaHei", sans-serif' : 'bold 8px "Microsoft YaHei", sans-serif';
         ctx.globalAlpha = Math.min(1, (1.1 - t.age) * 3);
         ctx.lineWidth = 3; ctx.strokeStyle = '#1a1030';

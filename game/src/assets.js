@@ -63,9 +63,14 @@
   const SHADE_STEPS = [-0.36, -0.25, -0.15, -0.06, 0.0, 0.09, 0.18, 0.27, 0.36];
   const EMIT_SHADE = 15;
   const PART_LUT = new Uint32Array(20 * 16);
-  let paletteVersion = 1, geomVersion = 1, bgDirtyCursor = 0;
+  let paletteVersion = 1, geomVersion = 1, bgDirtyCursor = 0, odGlowStep = 0;
 
   const packABGR = (rgb) => (0xff000000 | ((rgb & 255) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 255)) >>> 0;
+  function lerpRGB(a, b, t) {
+    const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+    const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+    return (Math.round(ar + (br - ar) * t) << 16) | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t);
+  }
 
   function rebuildColorLUT() {
     const base = new Uint32Array(20);
@@ -86,19 +91,39 @@
     base[PART.GLOW_ROAR]    = MG.tone(H(COLORS.scale), 0.42);
     base[PART.SPOT]         = MG.tone(H(COLORS.body), -0.13);
 
+    const g = odGlowStep > 0 ? odGlowStep / 5 : 0;
+    if (g > 0) {
+      const t1 = Math.min(1, g);
+      const hotScale = g > 1 ? lerpRGB(0xff6e1f, 0xffe86e, Math.min(1, g - 1)) : 0xff6e1f;
+      base[PART.SCALE]      = lerpRGB(base[PART.SCALE], hotScale, t1);
+      base[PART.SCALE_BASE] = lerpRGB(base[PART.SCALE_BASE], 0xff3b1a, Math.min(1, g * 0.85));
+      base[PART.EYE]        = lerpRGB(base[PART.EYE], 0xfff6a8, Math.min(1, g * 0.9));
+      base[PART.PUPIL]      = lerpRGB(base[PART.PUPIL], 0xb81d0e, Math.min(0.72, g * 0.52));
+      base[PART.GLOW_FIRE]  = 0xffec80;
+      base[PART.GLOW_ROAR]  = 0xff9f38;
+    }
+
     for (let pid = 1; pid <= 16; pid++) {
       const rgb = base[pid];
       for (let s = 0; s < SHADE_STEPS.length; s++) {
         let k = SHADE_STEPS[s];
         if (pid === PART.EYE || pid === PART.CLAW) k *= 0.4;
         else if (pid === PART.PUPIL) k *= 0.2;
-        else if (pid === PART.SCALE) k = k > 0 ? k * 1.15 : k * 0.85;
+        else if (pid === PART.SCALE) k = (k > 0 ? k * 1.15 : k * 0.85) + (g > 0 ? 0.16 * Math.min(1.2, g) : 0);
+        else if (pid === PART.SCALE_BASE && g > 0) k += 0.1 * Math.min(1, g);
         PART_LUT[pid * 16 + s] = packABGR(MG.tone(rgb, k));
       }
       PART_LUT[pid * 16 + EMIT_SHADE] = packABGR(rgb);
     }
     if (MG.Render && MG.Render.theme) MG.Render.theme.outline = COLORS.outline;
     paletteVersion++;
+  }
+  function setOverdriveGlow(glow) {
+    const step = glow > 0.02 ? MG.clamp(Math.round(glow * 5), 1, 8) : 0;
+    if (step !== odGlowStep) {
+      odGlowStep = step;
+      rebuildColorLUT();
+    }
   }
 
   function syncStripColors(st) {
@@ -512,7 +537,7 @@
 
   MG.MonsterStyle = {
     COLORS, COLOR_DEFS, PRESETS, EYE_DEF, EYE_CFG, STRIPS: LOWPOLY_STRIPS,
-    rebuildColorLUT, syncStripColors, syncStripGeometry, markEyeDirty, drainOneDirtyStrip,
+    rebuildColorLUT, setOverdriveGlow, syncStripColors, syncStripGeometry, markEyeDirty, drainOneDirtyStrip,
   };
 
   // ================= 楼房 =================

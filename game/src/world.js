@@ -628,7 +628,7 @@
           for (let i = 0; i < this.peds.length && added < 8; i++) {
             const p = this.peds[i];
             if (!p.dead) continue;
-            if (this.relocatePed(p, this.rng, leadX, leadY, minSpawn * 0.85, maxSpawn)) { p.dead = false; p.panic = 0; p.alert = 0; p.onFire = 0; added++; }
+            if (this.relocatePed(p, this.rng, leadX, leadY, minSpawn * 0.85, maxSpawn)) { p.dead = false; p.panic = 0; p.alert = 0; p.onFire = 0; p.fireGen = 0; p.fallingPit = null; p.fallT = 0; added++; }
           }
           while (added < 8 && this.peds.length < CFG.peds + 32) {
             this.spawnPed(this.rng, null, leadX, leadY, minSpawn * 0.85, maxSpawn);
@@ -1471,6 +1471,7 @@
       const lo = pose.rw >= 40 ? ((c.tpl.kind === 'bus' || c.tpl.kind === 'truck' || c.tpl.kind === 'tanker') ? 13.5 : rng.pick([10, 16])) : Math.max(5, pose.rw * 0.24);
       c.vertical = pose.vertical; c.dir = pose.dir; c.rc = pose.rc; c.laneOff = lo;
       c.lastCross = -1; c.state = 'drive'; c.curSpeed = c.speed;
+      c.pit = null; c.pitT = 0; c.burnT = 0; c.z = 0; c.vx = 0; c.vy = 0; c.vz = 0; c.pitch = 0;
       if (pose.vertical) {
         c.x = pose.rc - pose.dir * lo; c.y = pose.along;
         c.heading = pose.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -1513,7 +1514,7 @@
         const perim = ((b.w - 6) + (b.h - 6)) * 2;
         p.block = b; p.pos = rng.range(0, perim); p.x = undefined;
         p._placeOnSidewalk();
-        if (!this.isWater(p.x, p.y)) { p.panic = 0; p.alert = 0; return true; }
+        if (!this.isWater(p.x, p.y)) { p.panic = 0; p.alert = 0; p.onFire = 0; p.fireGen = 0; p.fallingPit = null; p.fallT = 0; return true; }
       }
       return false;
     },
