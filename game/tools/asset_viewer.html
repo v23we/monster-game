@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>资产 360° 预览 & Sprite-Stacking 检查</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #191d2e; color: #eef2ff; font-family: "Microsoft YaHei", system-ui, sans-serif; padding: 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 14px; background: #232842; padding: 10px 14px; border-radius: 10px; border: 2px solid #0f1222; }
+  h1 { margin: 0 12px 0 0; font-size: 18px; color: #ffd34d; }
+  label { font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  button { font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 6px; border: 1px solid #4c5686; background: #31385b; color: #fff; cursor: pointer; }
+  button:hover { background: #434d7c; }
+  button.on { background: #8ff6ff; color: #12152a; font-weight: 700; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+  .card { background: #252b44; border: 2px solid #0f1222; border-radius: 10px; padding: 8px; text-align: center; }
+  .card.light { background: #d6dde8; color: #191d2e; }
+  canvas { display: block; margin: 0 auto; image-rendering: pixelated; background: transparent; }
+  .meta { font-size: 12px; margin-top: 6px; opacity: .9; }
+  .dim { font-size: 11px; color: #8ff6ff; font-family: monospace; }
+  .card.light .dim { color: #2b4a7c; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GORO 资产检查台</h1>
+  <button id="spin" class="on">自动旋转</button>
+  <label>角度 <input id="ang" type="range" min="0" max="360" value="35"><span id="angv">35°</span></label>
+  <button data-a="0">0°</button><button data-a="45">45°</button><button data-a="90">90°</button><button data-a="180">180°</button>
+  <label>squash <input id="sq" type="range" min="0.4" max="1" step="0.05" value="0.75"><span id="sqv">0.75</span></label>
+  <label>spacing <input id="sp" type="range" min="0" max="2.5" step="0.25" value="1"><span id="spv">1.00</span></label>
+  <button id="bg">浅色背景</button>
+  <button id="out" class="on">怪兽描边</button>
+  <span id="status" style="margin-left:auto;font-size:12px;color:#ffd34d">生成中…</span>
+</header>
+<div id="grid" class="grid"></div>
+<script src="../src/core.js"></script>
+<script src="../src/voxel.js"></script>
+<script src="../src/assets.js"></script>
+<script src="../src/render.js"></script>
+<script>
+(function () {
+  let spin = true, angle = 35 * Math.PI / 180, sq = 0.75, sp = 1, light = false, outline = true;
+  const cards = [];
+  const spinBtn = document.getElementById('spin');
+  const angEl = document.getElementById('ang'), angV = document.getElementById('angv');
+  const sqEl = document.getElementById('sq'), sqV = document.getElementById('sqv');
+  const spEl = document.getElementById('sp'), spV = document.getElementById('spv');
+  spinBtn.onclick = () => { spin = !spin; spinBtn.classList.toggle('on', spin); };
+  angEl.oninput = () => { spin = false; spinBtn.classList.remove('on'); angle = angEl.value * Math.PI / 180; angV.textContent = angEl.value + '°'; };
+  sqEl.oninput = () => { sq = parseFloat(sqEl.value); sqV.textContent = sq.toFixed(2); };
+  spEl.oninput = () => { sp = parseFloat(spEl.value); spV.textContent = sp.toFixed(2); };
+  document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { spin = false; spinBtn.classList.remove('on'); angEl.value = b.dataset.a; angle = b.dataset.a * Math.PI / 180; angV.textContent = b.dataset.a + '°'; });
+  document.getElementById('bg').onclick = (e) => { light = !light; e.target.classList.toggle('on', light); document.querySelectorAll('.card').forEach(c => c.classList.toggle('light', light)); };
+  document.getElementById('out').onclick = (e) => { outline = !outline; e.target.classList.toggle('on', outline); };
+
+  function addCard(name, st, opts) {
+    MG.validateStrip(st);
+    const maxS = Math.max(st.w, st.d);
+    const scale = opts && opts.scale ? opts.scale : maxS >= 50 ? 1 : maxS >= 28 ? 2 : maxS >= 14 ? 3 : 6;
+    const cw = Math.ceil(164 / scale), ch = Math.ceil(156 / scale);
+    const div = document.createElement('div'); div.className = 'card';
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    cv.style.width = cw * scale + 'px'; cv.style.height = ch * scale + 'px';
+    const ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false;
+    div.appendChild(cv);
+    div.innerHTML += `<div class="meta">${name}</div><div class="dim">${st.w}×${st.d} × ${st.count}层 (${scale}x)</div>`;
+    const realCv = div.querySelector('canvas');
+    const rctx = realCv.getContext('2d'); rctx.imageSmoothingEnabled = false;
+    document.getElementById('grid').appendChild(div);
+    cards.push({ cv: realCv, ctx: rctx, st, frames: opts && opts.frames, outline: opts && opts.outline });
+  }
+
+  const outCv = document.createElement('canvas'), outCtx = outCv.getContext('2d');
+  const tmpCv = document.createElement('canvas'), tmpCtx = tmpCv.getContext('2d');
+
+  MG.Assets.generate((p) => { document.getElementById('status').textContent = `生成中 ${Math.round(p * 100)}%`; }).then(() => {
+    const A = MG.Assets;
+    addCard('GORO 待机(4帧)', A.monster.idle[0], { frames: A.monster.idle, scale: 2, outline: true });
+    addCard('GORO 眨眼', A.monster.blink, { scale: 2, outline: true });
+    addCard('GORO 行走(8帧)', A.monster.closed[0], { frames: A.monster.closed, scale: 2, outline: true });
+    addCard('GORO 喷火(8帧)', A.monster.open[0], { frames: A.monster.open, scale: 2, outline: true });
+    addCard('GORO 跺脚起跳', A.monster.stompJump, { scale: 2, outline: true });
+    addCard('GORO 跺脚重压', A.monster.stompLand, { scale: 2, outline: true });
+    addCard('GORO 咆哮', A.monster.roar, { scale: 2, outline: true });
+    addCard('GORO 甩尾(2帧)', A.monster.tailL, { frames: [A.monster.tailL, A.monster.tailR], scale: 2, outline: true });
+    addCard('GORO 三连拳(3帧)', A.monster.punchL, { frames: [A.monster.punchL, A.monster.punchR, A.monster.slam], scale: 2, outline: true });
+    addCard('小楼 · 住宅(完好)', A.buildings.small[0].intact);
+    addCard('小楼 · 住宅(损坏)', A.buildings.small[0].damaged);
+    addCard('小楼 · 商铺(完好)', A.buildings.small[4].intact);
+    addCard('小楼 · 瓦砾堆', A.buildings.small[4].rubble);
+    addCard('中楼 · 办公(优化)', A.buildings.medium[0].intact);
+    addCard('中楼 · 办公(损坏)', A.buildings.medium[0].damaged);
+    addCard('L形大厦(完好)', A.buildings.medium[10].intact, { scale: 1 });
+    addCard('圆柱塔(中)', A.buildings.medium[9].intact, { scale: 1 });
+    addCard('摩天楼·阶梯版(完好)', A.buildings.large[0].intact, { scale: 1 });
+    addCard('摩天楼·阶梯版(损坏)', A.buildings.large[0].damaged, { scale: 1 });
+    addCard('摩天楼·瓦砾堆', A.buildings.large[0].rubble, { scale: 1 });
+    addCard('摩天楼·停机坪版', A.buildings.large[1].intact, { scale: 1 });
+    addCard('双子塔(连廊)', A.buildings.large[4].intact, { scale: 1 });
+    addCard('圆柱塔(高)', A.buildings.large[6].intact, { scale: 1 });
+    addCard('中塔楼(优化)', A.buildings.medium[6].intact, { scale: 1 });
+    addCard('百货商场', A.buildings.mall[0].intact, { scale: 1 });
+    addCard('加油站(高爆)', A.buildings.gas[0].intact, { scale: 2 });
+    addCard('储油罐(超高爆)', A.buildings.oil[0].intact, { scale: 2 });
+    addCard('穹顶体育馆(地标)', A.buildings.landmark[0].intact, { scale: 1 });
+    addCard('观光电视塔(地标)', A.buildings.landmark[1].intact, { scale: 1 });
+    addCard('埃菲尔铁塔(地标)', A.buildings.landmark[2].intact, { scale: 1 });
+    addCard('自由女神像(地标)', A.buildings.landmark[3].intact, { scale: 1 });
+    addCard('大本钟(地标)', A.buildings.landmark[4].intact, { scale: 1 });
+    addCard('埃及金字塔(地标)', A.buildings.landmark[5].intact, { scale: 1 });
+    addCard('比萨斜塔(地标)', A.buildings.landmark[6].intact, { scale: 1 });
+    addCard('悉尼歌剧院(地标)', A.buildings.landmark[7].intact, { scale: 1 });
+    addCard('五重塔(樱花地标)', A.buildings.landmark[8].intact, { scale: 1 });
+    addCard('轿车', A.cars[0].strip, { scale: 5 });
+    addCard('压扁铁饼车', A.cars[0].flat, { scale: 5 });
+    addCard('出租车', A.cars[8].strip, { scale: 5 });
+    addCard('警车', A.cars[10].strip, { scale: 5 });
+    addCard('公交车', A.cars[11].strip, { scale: 4 });
+    addCard('卡车', A.cars[13].strip, { scale: 4 });
+    addCard('油罐车(高爆)', A.tanker.strip, { scale: 4 });
+    addCard('车残骸', A.cars[0].wreck, { scale: 5 });
+    addCard('行人(2帧)', A.peds[0][0], { frames: A.peds[0], scale: 8 });
+    addCard('圆冠树', A.trees[0].strip, { scale: 4 });
+    addCard('松树', A.trees[3].strip, { scale: 4 });
+    addCard('樱花树(粉)', A.trees[4].strip, { scale: 4 });
+    addCard('沙漠棕榈树', A.trees[6].strip, { scale: 4 });
+    addCard('烧焦树', A.trees[0].burnt, { scale: 4 });
+    addCard('路灯', A.lamp.strip, { scale: 5 });
+    addCard('消防栓', A.hydrant.strip, { scale: 8 });
+    addCard('喷泉', A.fountain.strip, { scale: 4 });
+    document.getElementById('status').textContent = `全部 ${cards.length} 项校验通过 (width % count === 0)`;
+
+    let t = 0;
+    function loop() {
+      t += 0.016;
+      if (spin) {
+        angle = (angle + 0.012) % (Math.PI * 2);
+        const deg = Math.round(angle * 180 / Math.PI);
+        angEl.value = deg; angV.textContent = deg + '°';
+      }
+      for (const c of cards) {
+        const st = c.frames ? c.frames[Math.floor(t * 5) % c.frames.length] : c.st;
+        const cw = c.cv.width, ch = c.cv.height;
+        const footH = Math.max(st.w, st.d) * 0.45 * sq;
+        const bx = cw * 0.5, by = Math.min(ch - footH - 2, Math.round((ch + st.count * sp) * 0.5));
+        c.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        c.ctx.clearRect(0, 0, cw, ch);
+        if (c.outline && outline) {
+          if (tmpCv.width !== cw || tmpCv.height !== ch) { tmpCv.width = outCv.width = cw; tmpCv.height = outCv.height = ch; }
+          tmpCtx.setTransform(1, 0, 0, 1, 0, 0); tmpCtx.clearRect(0, 0, cw, ch); tmpCtx.imageSmoothingEnabled = false;
+          MG.drawStack(tmpCtx, st, bx, by, angle, 0, null, sq, sp);
+          outCtx.setTransform(1, 0, 0, 1, 0, 0); outCtx.globalCompositeOperation = 'source-over'; outCtx.clearRect(0, 0, cw, ch);
+          outCtx.drawImage(tmpCv, 0, 0);
+          outCtx.globalCompositeOperation = 'source-in'; outCtx.fillStyle = '#120e2a'; outCtx.fillRect(0, 0, cw, ch);
+          outCtx.globalCompositeOperation = 'source-over';
+          c.ctx.drawImage(outCv, -1, 0); c.ctx.drawImage(outCv, 1, 0); c.ctx.drawImage(outCv, 0, -1); c.ctx.drawImage(outCv, 0, 1);
+          c.ctx.drawImage(tmpCv, 0, 0);
+        } else {
+          MG.drawStack(c.ctx, st, bx, by, angle, 0, null, sq, sp);
+        }
+      }
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>怪兽暴走：像素都市 · Demo</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="hud-left" class="panel">
+    <div class="name">GORO <span>巨兽</span></div>
+    <div class="bar"><label>火焰</label><div class="track"><div id="fire-bar" class="fill"></div></div></div>
+    <div class="bar"><label>怒气</label><div class="track"><div id="rage-bar" class="fill rage"></div></div></div>
+    <div class="skills">
+      <div class="skill" id="sk-punch"><b>左键</b>三连爪<i></i></div>
+      <div class="skill" id="sk-stomp"><b>空格</b>跺脚<i></i></div>
+      <div class="skill" id="sk-tail"><b>F</b>甩尾<i></i></div>
+      <div class="skill" id="sk-roar"><b>R</b>咆哮<i></i></div>
+      <div class="skill clickable" id="sk-atomic"><b>G</b>原子<i></i></div>
+    </div>
+  </div>
+  <div id="hud-right" class="panel">
+    <div id="score">0</div>
+    <div id="destroy">已毁 0 街区 · 0 栋楼</div>
+    <div id="counts"></div>
+    <div class="meta-bar">
+      <span id="biome-tag">现代都会</span>
+      <button id="theme-btn" type="button">主题: 晴空白天 [T]</button>
+    </div>
+  </div>
+  <div id="combo"></div>
+  <canvas id="minimap" width="140" height="140"></canvas>
+  <div id="help">WASD 移动 · Shift 冲撞 · 左键/J 左右挠击 · 右键/K 喷火 · F/L 甩尾 · 空格 跺脚裂地 · R 咆哮 · G/U 原子吐息 · T 主题 · Q/E 旋转 · N 重建 · ` 调试</div>
+</div>
+
+<div id="screen">
+  <div class="title">
+    <h1>怪兽暴走</h1>
+    <h2>像素都市 · 沙盒 DEMO</h2>
+  </div>
+  <p id="loading">正在生成像素素材…</p>
+  <button id="start" class="hidden" type="button">开始暴走</button>
+  <div class="keys">
+    <div><b>WASD</b>移动</div><div><b>Shift</b>冲撞</div>
+    <div><b>左键 / J</b>左右挥爪挠击</div><div><b>右键 / K</b>持续喷火</div>
+    <div><b>空格</b>跺脚裂地</div><div><b>F / L</b>火焰甩尾</div>
+    <div><b>R</b>咆哮</div><div><b>G / U</b>原子吐息</div>
+    <div><b>T</b>切换主题</div><div><b>Q / E</b>旋转镜头</div>
+  </div>
+  <div class="tool-links">
+    <a href="tools/debug.html">白底调试沙盒</a>
+    <a href="tools/asset_viewer.html">资产 360° 检查台</a>
+  </div>
+</div>
+
+<div id="debug" class="hidden"></div>
+<div id="err" class="hidden"></div>
+
+<script>
+// 错误直接显示在屏幕上，方便无控制台时排查
+window.addEventListener('error', function (e) {
+  var el = document.getElementById('err');
+  el.classList.remove('hidden');
+  el.textContent += (e.message || e) + '  @' + (e.filename || '').split('/').pop() + ':' + e.lineno + '\n';
+});
+window.addEventListener('unhandledrejection', function (e) {
+  var el = document.getElementById('err');
+  el.classList.remove('hidden');
+  el.textContent += 'Promise: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason) + '\n';
+});
+</script>
+<script src="src/core.js"></script>
+<script src="src/voxel.js"></script>
+<script src="src/assets.js"></script>
+<script src="src/render.js"></script>
+<script src="src/world.js"></script>
+<script src="src/particles.js"></script>
+<script src="src/entities.js"></script>
+<script src="src/monster.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/ui.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

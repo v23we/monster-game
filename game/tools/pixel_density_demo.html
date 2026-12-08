@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>像素密度对比演示 — 2×2 / 3×3 / 4×4 / 6×6</title>
+<style>
+  :root {
+    --bg: #121624;
+    --panel: rgba(20, 25, 42, 0.92);
+    --line: rgba(255, 255, 255, 0.12);
+    --ink: #eef2ff;
+    --muted: #9aa6c8;
+    --accent: #5eead4;
+    --accent2: #fbbf24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--ink);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    user-select: none;
+  }
+  #topbar {
+    position: fixed; top: 0; left: 0; right: 0; height: 48px; z-index: 20;
+    background: var(--panel); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px; gap: 10px; backdrop-filter: blur(8px);
+  }
+  .title { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .badge { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(94,234,212,0.16); color: var(--accent); font-weight: 600; }
+  .controls { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; }
+  .seg { display: inline-flex; background: rgba(255,255,255,0.06); border: 1px solid var(--line); border-radius: 7px; padding: 2px; gap: 2px; }
+  button {
+    background: transparent; color: var(--muted); border: 0; border-radius: 5px;
+    padding: 4px 9px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+    transition: background .12s, color .12s;
+  }
+  button:hover { color: var(--ink); background: rgba(255,255,255,0.08); }
+  button.on { background: var(--accent); color: #0b1320; font-weight: 700; }
+  button.btn-link { border: 1px solid var(--line); color: var(--ink); }
+
+  #stage {
+    position: fixed; top: 48px; left: 0; right: 0; bottom: 0;
+    display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+    gap: 2px; background: #090c14;
+  }
+  #stage.single { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+  .cell {
+    position: relative; overflow: hidden; background: #2d3550;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .cell.hidden { display: none; }
+  .cell canvas {
+    display: block; image-rendering: pixelated; image-rendering: crisp-edges;
+    width: 100%; height: 100%;
+  }
+  .cell-hud {
+    position: absolute; top: 8px; left: 8px; z-index: 5;
+    background: rgba(12, 16, 28, 0.82); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 7px; padding: 5px 9px; pointer-events: none;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .cell-hud .h1 { font-weight: 700; font-size: 13px; color: #fff; display: flex; align-items: center; gap: 6px; }
+  .cell-hud .tag { font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(251,191,36,0.22); color: var(--accent2); }
+  .cell-hud .tag.cur { background: rgba(94,234,212,0.22); color: var(--accent); }
+  .cell-hud .h2 { font-size: 11px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+  .cell-zoom-btn {
+    position: absolute; top: 8px; right: 8px; z-index: 6;
+    background: rgba(12, 16, 28, 0.78); border: 1px solid rgba(255,255,255,0.18);
+    color: var(--ink); font-size: 11px; padding: 3px 8px; border-radius: 6px;
+  }
+  .cell-zoom-btn:hover { background: rgba(94,234,212,0.24); color: #fff; }
+  .grid-overlay {
+    position: absolute; inset: 0; pointer-events: none; z-index: 4; opacity: 0;
+  }
+  .grid-overlay.show { opacity: 0.28; }
+
+  #loading {
+    position: fixed; inset: 0; z-index: 50; background: #121624;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; color: var(--accent); letter-spacing: 0.5px;
+  }
+  #loading.hidden { display: none; }
+  #err {
+    position: fixed; left: 10px; bottom: 10px; z-index: 60;
+    background: #7f1d1d; color: #fee2e2; padding: 8px 12px; border-radius: 6px;
+    font: 12px monospace; white-space: pre-wrap; max-width: 90vw;
+  }
+  #err.hidden { display: none; }
+</style>
+</head>
+<body>
+<div id="topbar">
+  <div class="title">
+    <span>像素密度对比演示</span>
+    <span class="badge" id="win-info">窗口 --×--</span>
+  </div>
+  <div class="controls">
+    <div class="seg" id="mode-seg" title="切换对比方式">
+      <button class="on" data-mode="samefov">同景别对比</button>
+      <button data-mode="native">真实缩放 (1:1 像素)</button>
+    </div>
+    <div class="seg" id="layout-seg" title="四宫格对比或单档全屏">
+      <button class="on" data-view="all">四宫格对比</button>
+      <button data-view="2">2×2</button>
+      <button data-view="3">3×3</button>
+      <button data-view="4">4×4</button>
+      <button data-view="6">6×6</button>
+    </div>
+    <div class="seg" id="theme-seg">
+      <button class="on" data-th="day">白天</button>
+      <button data-th="sunset">黄昏</button>
+      <button data-th="night">夜景</button>
+      <button data-th="snow">雪景</button>
+    </div>
+    <button id="btn-orbit" class="btn-link">旋转: 开</button>
+    <button id="btn-grid" class="btn-link">像素网格: 关</button>
+    <button id="btn-back" class="btn-link" onclick="location.href='../index.html'">返回主游戏</button>
+  </div>
+</div>
+
+<div id="stage">
+  <div class="cell" data-z="2">
+    <canvas></canvas>
+    <div class="grid-overlay"></div>
+    <div class="cell-hud">
+      <div class="h1">2×2 屏幕像素 <span class="tag">细腻广角</span></div>
+      <div class="h2" id="info-2">--</div>
+    </div>
+    <button class="cell-zoom-btn" data-full="2">全屏看</button>
+  </div>
+  <div class="cell" data-z="3">
+    <canvas></canvas>
+    <div class="grid-overlay"></div>
+    <div class="cell-hud">
+      <div class="h1">3×3 屏幕像素 <span class="tag cur">当前默认</span></div>
+      <div class="h2" id="info-3">--</div>
+    </div>
+    <button class="cell-zoom-btn" data-full="3">全屏看</button>
+  </div>
+  <div class="cell" data-z="4">
+    <canvas></canvas>
+    <div class="grid-overlay"></div>
+    <div class="cell-hud">
+      <div class="h1">4×4 屏幕像素 <span class="tag">经典复古</span></div>
+      <div class="h2" id="info-4">--</div>
+    </div>
+    <button class="cell-zoom-btn" data-full="4">全屏看</button>
+  </div>
+  <div class="cell" data-z="6">
+    <canvas></canvas>
+    <div class="grid-overlay"></div>
+    <div class="cell-hud">
+      <div class="h1">6×6 屏幕像素 <span class="tag">超大颗粒</span></div>
+      <div class="h2" id="info-6">--</div>
+    </div>
+    <button class="cell-zoom-btn" data-full="6">全屏看</button>
+  </div>
+</div>
+
+<div id="loading">正在生成像素城市与怪兽… 0%</div>
+<div id="err" class="hidden"></div>
+
+<script>
+window.addEventListener('error', function (e) {
+  var el = document.getElementById('err');
+  el.classList.remove('hidden');
+  el.textContent += (e.message || e) + ' @' + (e.filename || '').split('/').pop() + ':' + e.lineno + '\n';
+});
+</script>
+<script src="../src/core.js"></script>
+<script src="../src/voxel.js"></script>
+<script src="../src/assets.js"></script>
+<script src="../src/render.js"></script>
+<script src="../src/world.js"></script>
+<script src="../src/particles.js"></script>
+<script src="../src/entities.js"></script>
+<script src="../src/monster.js"></script>
+<script src="../src/audio.js"></script>
+<script>
+(function (MG) {
+  'use strict';
+  const ZOOMS = [2, 3, 4, 6];
+  const stage = document.getElementById('stage');
+  const cells = Array.from(document.querySelectorAll('.cell'));
+  const offCv = document.createElement('canvas');
+  const offCtx = offCv.getContext('2d', { alpha: false });
+
+  let compareMode = 'samefov'; // 'samefov' = 同景别降采样, 'native' = 真实游戏缩放
+  let viewMode = 'all';       // 'all' | '2' | '3' | '4' | '6'
+  let autoOrbit = true;
+  let showGrid = false;
+  let baseAngle = 32 * Math.PI / 180;
+
+  // 解析 URL 参数方便直达特定对比视图
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('mode') === 'native') compareMode = 'native';
+  if (qs.get('view') && ['all', '2', '3', '4', '6'].includes(qs.get('view'))) viewMode = qs.get('view');
+  if (qs.get('orbit') === '0') autoOrbit = false;
+  if (qs.get('grid') === '1') showGrid = true;
+
+  function syncUI() {
+    document.querySelectorAll('#mode-seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === compareMode));
+    document.querySelectorAll('#layout-seg button').forEach(b => b.classList.toggle('on', b.dataset.view === viewMode));
+    document.querySelectorAll('#theme-seg button').forEach(b => b.classList.toggle('on', b.dataset.th === (MG.visualTheme || 'day')));
+    document.getElementById('btn-orbit').textContent = '旋转: ' + (autoOrbit ? '开' : '关');
+    document.getElementById('btn-grid').textContent = '像素网格: ' + (showGrid ? '开' : '关');
+    stage.classList.toggle('single', viewMode !== 'all');
+    for (const c of cells) {
+      const z = c.dataset.z;
+      c.classList.toggle('hidden', viewMode !== 'all' && viewMode !== z);
+      const btn = c.querySelector('.cell-zoom-btn');
+      btn.textContent = viewMode === z ? '返回四宫格' : '全屏看';
+      const ov = c.querySelector('.grid-overlay');
+      ov.classList.toggle('show', showGrid);
+      ov.style.backgroundImage = `linear-gradient(to right, rgba(255,255,255,0.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.45) 1px, transparent 1px)`;
+      ov.style.backgroundSize = `${z}px ${z}px`;
+    }
+    document.getElementById('win-info').textContent = `窗口 ${window.innerWidth}×${window.innerHeight}`;
+  }
+
+  document.querySelectorAll('#mode-seg button').forEach(b => b.onclick = () => { compareMode = b.dataset.mode; syncUI(); });
+  document.querySelectorAll('#layout-seg button').forEach(b => b.onclick = () => { viewMode = b.dataset.view; syncUI(); });
+  document.querySelectorAll('#theme-seg button').forEach(b => b.onclick = () => { MG.visualTheme = b.dataset.th; syncUI(); });
+  document.querySelectorAll('.cell-zoom-btn').forEach(b => b.onclick = () => {
+    viewMode = (viewMode === b.dataset.full) ? 'all' : b.dataset.full;
+    syncUI();
+  });
+  document.getElementById('btn-orbit').onclick = () => { autoOrbit = !autoOrbit; syncUI(); };
+  document.getElementById('btn-grid').onclick = () => { showGrid = !showGrid; syncUI(); };
+  window.addEventListener('resize', syncUI);
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyQ') { autoOrbit = false; baseAngle -= 0.12; syncUI(); }
+    if (e.code === 'KeyE') { autoOrbit = false; baseAngle += 0.12; syncUI(); }
+  });
+
+  function renderCell(cell) {
+    const z = parseInt(cell.dataset.z, 10);
+    const cv = cell.querySelector('canvas');
+    const rect = cell.getBoundingClientRect();
+    const cw = Math.max(64, Math.round(rect.width));
+    const ch = Math.max(64, Math.round(rect.height));
+    const pw = Math.max(32, Math.ceil(cw / z));
+    const ph = Math.max(32, Math.ceil(ch / z));
+    if (cv.width !== pw || cv.height !== ph) {
+      cv.width = pw; cv.height = ph;
+    }
+    const ctx = cv.getContext('2d', { alpha: false });
+    ctx.imageSmoothingEnabled = false;
+
+    const fullW = Math.ceil(window.innerWidth / z);
+    const fullH = Math.ceil(window.innerHeight / z);
+    const infoEl = document.getElementById('info-' + z);
+    infoEl.textContent = compareMode === 'native'
+      ? `格内 ${pw}×${ph} · 全屏等效 ${fullW}×${fullH} px`
+      : `同视野降采样 ${pw}×${ph} · 1格=${z}×${z}屏幕px`;
+
+    const Cam = MG.Cam, R = MG.Render;
+    if (compareMode === 'native') {
+      R.canvas = cv;
+      R.ctx = ctx;
+      Cam.W = pw;
+      Cam.H = ph;
+      Cam.zoom = z;
+      R.frame();
+    } else {
+      // 同视野对比：先以 2×2 细腻分辨率渲染当前格视野，再最近邻降采样到 pw×ph
+      const hiW = Math.max(64, Math.ceil(cw / 2));
+      const hiH = Math.max(64, Math.ceil(ch / 2));
+      if (offCv.width !== hiW || offCv.height !== hiH) {
+        offCv.width = hiW; offCv.height = hiH;
+      }
+      offCtx.imageSmoothingEnabled = false;
+      R.canvas = offCv;
+      R.ctx = offCtx;
+      Cam.W = hiW;
+      Cam.H = hiH;
+      Cam.zoom = 2;
+      R.frame();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(offCv, 0, 0, hiW, hiH, 0, 0, pw, ph);
+    }
+  }
+
+  MG.Score.init();
+  MG.Render.init(offCv);
+  MG.visualTheme = qs.get('theme') || 'day';
+  syncUI();
+
+  MG.Assets.generate((p) => {
+    document.getElementById('loading').textContent = `正在生成像素城市与怪兽… ${Math.round(p * 100)}%`;
+  }).then(() => {
+    const W = MG.World, Cam = MG.Cam;
+    W.gen(1337);
+    const m = W.monster;
+    m.spawnDone = true;
+    m.spawnT = 1;
+    Cam.angle = baseAngle;
+    Cam.update(1, m.x, m.y);
+    for (let i = 0; i < 12; i++) W.updateStreaming(Cam, m);
+    document.getElementById('loading').classList.add('hidden');
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (autoOrbit) baseAngle = MG.wrap(baseAngle + dt * 0.22);
+      Cam.angle = baseAngle;
+      Cam.update(1, m.x, m.y);
+      m.update(dt, false);
+      for (const c of W.cars) c.update(dt);
+      for (const p of W.peds) if (!p.dead && Math.abs(p.x - m.x) < 280 && Math.abs(p.y - m.y) < 280) p.update(dt);
+      MG.Particles.update(dt);
+
+      for (const cell of cells) {
+        if (!cell.classList.contains('hidden')) renderCell(cell);
+      }
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  });
+})(window.MG);
+</script>
+</body>
+</html>

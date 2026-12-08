@@ -1,0 +1,1039 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GORO 调试沙盒 · 白底微阴影实验室</title>
+<style>
+  * { box-sizing: border-box; }
+  :root {
+    --bg: #f1f3f8;
+    --card: rgba(255, 255, 255, 0.88);
+    --card-border: rgba(15, 23, 42, 0.08);
+    --shadow: 0 10px 28px rgba(15, 23, 42, 0.07), 0 2px 6px rgba(15, 23, 42, 0.04);
+    --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+    --ink: #1e293b;
+    --muted: #64748b;
+    --accent: #2f9e44;
+    --accent-soft: #ebfbee;
+    --chip: #f4f6fb;
+    --chip-hover: #e7ebf5;
+  }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
+    font-family: "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+    user-select: none; -webkit-font-smoothing: antialiased;
+  }
+  #game {
+    position: absolute; left: 0; top: 0;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    cursor: crosshair;
+  }
+  .hidden { display: none !important; }
+  .card {
+    background: var(--card);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--card-border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+  }
+
+  /* 左上标题与状态读数 */
+  #topbar {
+    position: absolute; left: 16px; top: 16px;
+    padding: 12px 16px; min-width: 256px;
+    display: flex; flex-direction: column; gap: 8px;
+    z-index: 10;
+  }
+  .brand { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: 0.4px; display: flex; align-items: center; gap: 7px; }
+  .dot { width: 9px; height: 9px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 3px rgba(47, 158, 68, 0.18); }
+  .links { display: flex; gap: 5px; }
+  .links a {
+    font-size: 11px; color: var(--muted); text-decoration: none;
+    background: var(--chip); padding: 3px 8px; border-radius: 6px;
+    border: 1px solid rgba(15, 23, 42, 0.05); transition: .15s;
+  }
+  .links a:hover { background: var(--accent-soft); color: var(--accent); }
+  #stats {
+    font: 11px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
+    color: var(--muted); white-space: pre;
+    background: #f8f9fc; border: 1px solid rgba(15, 23, 42, 0.05);
+    border-radius: 8px; padding: 6px 9px;
+  }
+  #stats b { color: var(--ink); font-weight: 700; }
+
+  /* 右侧折叠调试栏（独立滚轮滚动） */
+  #panel-wrap {
+    position: absolute; right: 16px; top: 16px; bottom: 52px;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+    pointer-events: none; z-index: 10;
+  }
+  #toggle-btn {
+    pointer-events: auto; flex: 0 0 auto; font: inherit; font-size: 12px; font-weight: 700;
+    padding: 7px 12px; color: var(--ink); background: var(--card);
+    border: 1px solid var(--card-border); border-radius: 10px;
+    box-shadow: var(--shadow-sm); cursor: pointer;
+  }
+  #toggle-btn:hover { background: #fff; color: var(--accent); }
+  #panel {
+    pointer-events: auto; width: 288px; flex: 1 1 auto; min-height: 0;
+    overflow-y: auto; overscroll-behavior: contain;
+    padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  #panel::-webkit-scrollbar { width: 6px; }
+  #panel::-webkit-scrollbar-track { background: transparent; }
+  #panel::-webkit-scrollbar-thumb { background: rgba(15, 23, 42, 0.18); border-radius: 99px; }
+  #panel::-webkit-scrollbar-thumb:hover { background: rgba(15, 23, 42, 0.32); }
+
+  .sec { display: flex; flex-direction: column; gap: 5px; flex: 0 0 auto; }
+  .sec + .sec { border-top: 1px solid rgba(15, 23, 42, 0.06); padding-top: 7px; }
+  .sec-title {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: 0.5px;
+  }
+  .btn-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .btn-grid.c4 { grid-template-columns: repeat(4, 1fr); }
+  .btn-grid.c2 { grid-template-columns: repeat(2, 1fr); }
+  button.chip {
+    font: inherit; font-size: 11px; font-weight: 600;
+    padding: 5px 4px; border-radius: 8px;
+    border: 1px solid rgba(15, 23, 42, 0.06);
+    background: var(--chip); color: var(--ink);
+    cursor: pointer; transition: .12s; white-space: nowrap;
+  }
+  button.chip:hover { background: var(--chip-hover); }
+  button.chip.on {
+    background: var(--accent); color: #fff; border-color: var(--accent);
+    box-shadow: 0 3px 10px rgba(47, 158, 68, 0.28);
+  }
+  button.chip.warn { background: #fff3f2; color: #c0392b; border-color: rgba(192, 57, 43, 0.14); }
+  button.chip.warn:hover { background: #ffe4e2; }
+  button.mini {
+    font: inherit; font-size: 10px; font-weight: 600; color: var(--accent);
+    background: transparent; border: none; padding: 0 2px; cursor: pointer;
+  }
+  button.mini:hover { text-decoration: underline; }
+
+  /* 部位配色选择器 */
+  .color-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px 8px; }
+  .col-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    background: #f8f9fc; border: 1px solid rgba(15, 23, 42, 0.06);
+    border-radius: 8px; padding: 3px 6px; font-size: 11px; cursor: pointer;
+    transition: .12s;
+  }
+  .col-item:hover { background: #eef2f8; border-color: rgba(15, 23, 42, 0.14); }
+  .col-item span.lbl { color: var(--ink); font-weight: 600; white-space: nowrap; }
+  .col-item span.hex { font: 9.5px ui-monospace, monospace; color: var(--muted); text-transform: uppercase; }
+  .col-right { display: flex; align-items: center; gap: 4px; }
+  .col-item input[type="color"] {
+    width: 20px; height: 18px; border: 1px solid rgba(15, 23, 42, 0.15);
+    border-radius: 5px; padding: 0; background: none; cursor: pointer;
+  }
+  .col-item input[type="color"]::-webkit-color-swatch-wrapper { padding: 1px; }
+  .col-item input[type="color"]::-webkit-color-swatch { border: none; border-radius: 3px; }
+  .preset-bar { display: flex; gap: 4px; }
+  .preset-btn {
+    flex: 1; font: inherit; font-size: 10px; font-weight: 600;
+    padding: 4px 2px; border-radius: 7px; border: 1px solid rgba(15, 23, 42, 0.08);
+    background: #f8f9fc; color: var(--ink); cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 3px;
+  }
+  .preset-btn:hover { background: #eaf0f8; }
+  .sw { width: 7px; height: 7px; border-radius: 2px; display: inline-block; border: 1px solid rgba(0,0,0,.15); }
+
+  .slider-row { display: grid; grid-template-columns: 76px 1fr 34px; align-items: center; gap: 6px; font-size: 11px; color: var(--ink); }
+  .slider-row span.v { text-align: right; font: 11px ui-monospace, monospace; color: var(--muted); }
+  input[type="range"] { width: 100%; accent-color: var(--accent); height: 4px; margin: 0; cursor: pointer; }
+
+  .checks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px 8px; font-size: 11px; }
+  .checks label { display: flex; align-items: center; gap: 5px; cursor: pointer; color: var(--ink); }
+  .checks input { accent-color: var(--accent); margin: 0; cursor: pointer; }
+
+  #help {
+    position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+    font-size: 11.5px; color: var(--muted); padding: 6px 14px;
+    border-radius: 999px; white-space: nowrap; pointer-events: none;
+    z-index: 10;
+  }
+  #help b { color: var(--ink); font-weight: 700; }
+
+  #toast {
+    position: absolute; left: 50%; top: 18px; transform: translateX(-50%);
+    background: #1e293b; color: #fff; font-size: 12px; font-weight: 600;
+    padding: 6px 14px; border-radius: 999px; box-shadow: var(--shadow);
+    opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 30;
+  }
+  #toast.show { opacity: 1; }
+
+  #loading {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(245, 246, 250, 0.92); z-index: 20;
+    font-size: 15px; font-weight: 700; color: var(--accent); letter-spacing: 1px;
+  }
+  #err {
+    position: absolute; left: 16px; right: 16px; bottom: 52px; z-index: 99;
+    background: #fee2e2; color: #991b1b; border: 1px solid #fecaca;
+    border-radius: 10px; padding: 8px 12px; font: 12px monospace; white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="topbar" class="card">
+  <div class="brand">
+    <h1><span class="dot"></span>GORO 调试沙盒</h1>
+    <div class="links">
+      <a href="../index.html">主游戏</a>
+      <a href="./asset_viewer.html">资产台</a>
+    </div>
+  </div>
+  <div id="stats">正在初始化…</div>
+</div>
+
+<div id="panel-wrap">
+  <button id="toggle-btn" type="button">收起面板 (`)</button>
+  <aside id="panel" class="card">
+    <!-- 眼睛样式与大小（实时） -->
+    <div class="sec">
+      <div class="sec-title">
+        <span>眼睛样式 & 大小（实时）</span>
+        <button class="mini" id="btn-reset-eye">默认</button>
+      </div>
+      <div class="btn-grid" id="eye-btns">
+        <button class="chip on" data-eye="cute">萌系大瞳</button>
+        <button class="chip" data-eye="chibi">豆豆星星</button>
+        <button class="chip" data-eye="square">像素方块</button>
+        <button class="chip" data-eye="goofy">呆萌错视</button>
+        <button class="chip" data-eye="happy">开心笑眼</button>
+        <button class="chip" data-eye="fierce">凶萌竖瞳</button>
+      </div>
+      <div class="slider-row"><label>眼睛大小</label><input id="sl-esize" type="range" min="0.7" max="1.45" step="0.05" value="1.25"><span class="v" id="v-esize">1.25</span></div>
+      <div class="slider-row"><label>瞳孔大小</label><input id="sl-psize" type="range" min="0.5" max="1.5" step="0.05" value="0.95"><span class="v" id="v-psize">0.95</span></div>
+      <div class="checks" style="margin-top:1px">
+        <label><input id="opt-sparkle" type="checkbox" checked>水汪汪高光</label>
+        <label><input id="opt-eyerim" type="checkbox" checked>深色眼框</label>
+      </div>
+    </div>
+
+    <!-- 实时部位配色 -->
+    <div class="sec">
+      <div class="sec-title">
+        <span>怪兽部位颜色（实时）</span>
+        <div>
+          <button class="mini" id="btn-copy-pal">复制配置</button> ·
+          <button class="mini" id="btn-reset-pal">默认</button>
+        </div>
+      </div>
+      <div class="preset-bar" id="preset-bar"></div>
+      <div class="color-grid" id="color-grid"></div>
+    </div>
+
+    <!-- 动作测试 -->
+    <div class="sec">
+      <div class="sec-title">
+        <span>怪兽动作测试</span>
+        <label style="font-weight:600;display:flex;align-items:center;gap:4px;cursor:pointer;color:var(--ink)">
+          <input id="opt-loop" type="checkbox">原地循环
+        </label>
+      </div>
+      <div class="btn-grid" id="act-btns">
+        <button class="chip" data-act="idle">待机 Idle</button>
+        <button class="chip" data-act="walk">慢走 Walk</button>
+        <button class="chip" data-act="sprint">冲撞 Sprint</button>
+        <button class="chip" data-act="punch">三连爪 Claw</button>
+        <button class="chip" data-act="fire">喷火 Fire</button>
+        <button class="chip" data-act="stomp">跺脚 Stomp</button>
+        <button class="chip" data-act="tail">甩尾 Tail</button>
+        <button class="chip" data-act="roar">咆哮 Roar</button>
+        <button class="chip" data-act="atomic">原子吐息 Atomic</button>
+        <button class="chip" data-act="blink">眨眼 Blink</button>
+        <button class="chip" data-act="bloom">登场 Bloom</button>
+      </div>
+    </div>
+
+    <!-- 时间与慢动作 -->
+    <div class="sec">
+      <div class="sec-title">
+        <span>时间 & 慢动作</span>
+        <div>
+          <button class="mini" id="btn-pause">暂停</button> ·
+          <button class="mini" id="btn-step">+1 帧</button>
+        </div>
+      </div>
+      <div class="btn-grid c4" id="spd-btns">
+        <button class="chip" data-spd="0.1">0.1×</button>
+        <button class="chip" data-spd="0.25">0.25×</button>
+        <button class="chip" data-spd="0.5">0.5×</button>
+        <button class="chip on" data-spd="1">1.0×</button>
+      </div>
+    </div>
+
+    <!-- 弹性二次动画 -->
+    <div class="sec">
+      <div class="sec-title">
+        <span>弹性二次动画</span>
+        <div>
+          <button class="mini" id="btn-rigid">对比僵硬</button> ·
+          <button class="mini" id="btn-reset-tune">默认</button>
+        </div>
+      </div>
+      <div class="slider-row"><label>俯仰 Pitch</label><input id="sl-pitch" type="range" min="0" max="2" step="0.05" value="1"><span class="v" id="v-pitch">1.00</span></div>
+      <div class="slider-row"><label>摇摆 Roll</label><input id="sl-roll" type="range" min="0" max="2" step="0.05" value="1"><span class="v" id="v-roll">1.00</span></div>
+      <div class="slider-row"><label>扭头 Twist</label><input id="sl-twist" type="range" min="0" max="2" step="0.05" value="1"><span class="v" id="v-twist">1.00</span></div>
+      <div class="slider-row"><label>伸缩 Squash</label><input id="sl-sqy" type="range" min="0" max="2" step="0.05" value="1"><span class="v" id="v-sqy">1.00</span></div>
+      <div class="slider-row"><label>步频 Speed</label><input id="sl-gait" type="range" min="0.4" max="2" step="0.05" value="1"><span class="v" id="v-gait">1.00</span></div>
+    </div>
+
+    <!-- 镜头与切片参数 -->
+    <div class="sec">
+      <div class="sec-title">
+        <span>镜头 & 切片参数</span>
+        <button class="mini" id="btn-orbit">自动环绕</button>
+      </div>
+      <div class="slider-row"><label>缩放 Zoom</label><input id="sl-zoom" type="range" min="2" max="6" step="1" value="3"><span class="v" id="v-zoom">3×</span></div>
+      <div class="slider-row"><label>俯角 squash</label><input id="sl-csq" type="range" min="0.45" max="1" step="0.05" value="0.75"><span class="v" id="v-csq">0.75</span></div>
+      <div class="slider-row"><label>层距 spacing</label><input id="sl-csp" type="range" min="0" max="2.5" step="0.25" value="1"><span class="v" id="v-csp">1.00</span></div>
+      <div class="btn-grid c4" id="ang-btns">
+        <button class="chip" data-ang="0">0°</button>
+        <button class="chip" data-ang="35">35°</button>
+        <button class="chip" data-ang="90">90°</button>
+        <button class="chip" data-ang="180">180°</button>
+      </div>
+    </div>
+
+    <!-- 显示与行为 -->
+    <div class="sec">
+      <div class="sec-title"><span>显示 & 行为</span></div>
+      <div class="checks">
+        <label><input id="opt-shadow" type="checkbox" checked>柔和微阴影</label>
+        <label><input id="opt-outline" type="checkbox" checked>怪兽描边</label>
+        <label><input id="opt-grid" type="checkbox" checked>地面网格</label>
+        <label><input id="opt-gizmo" type="checkbox" checked>范围 & 端口</label>
+        <label><input id="opt-inffire" type="checkbox" checked>无限火焰</label>
+        <label><input id="opt-cars" type="checkbox">车辆行驶</label>
+        <label><input id="opt-peds" type="checkbox" checked>行人逃跑</label>
+        <label><input id="opt-mute" type="checkbox">静音 (M)</label>
+      </div>
+    </div>
+
+    <!-- 道具投放 -->
+    <div class="sec">
+      <div class="sec-title"><span>在怪兽前方投放道具</span></div>
+      <div class="btn-grid" id="spawn-btns">
+        <button class="chip" data-sp="tower">+ 摩天楼</button>
+        <button class="chip" data-sp="twin">+ 双子塔</button>
+        <button class="chip" data-sp="cyl">+ 圆柱塔</button>
+        <button class="chip" data-sp="lbuild">+ L形楼</button>
+        <button class="chip" data-sp="mtower">+ 中塔楼</button>
+        <button class="chip" data-sp="office">+ 办公楼</button>
+        <button class="chip" data-sp="mall">+ 商场</button>
+        <button class="chip warn" data-sp="gas">+ 加油站</button>
+        <button class="chip warn" data-sp="oil">+ 储油罐</button>
+        <button class="chip" data-sp="stadium">+ 体育馆</button>
+        <button class="chip" data-sp="tv">+ 电视塔</button>
+        <button class="chip" data-sp="eiffel">+ 埃菲尔</button>
+        <button class="chip" data-sp="liberty">+ 自由女神</button>
+        <button class="chip" data-sp="bigben">+ 大本钟</button>
+        <button class="chip" data-sp="pyramid">+ 金字塔</button>
+        <button class="chip" data-sp="pisa">+ 比萨斜塔</button>
+        <button class="chip" data-sp="opera">+ 歌剧院</button>
+        <button class="chip" data-sp="pagoda">+ 五重塔</button>
+        <button class="chip" data-sp="house">+ 小屋</button>
+        <button class="chip" data-sp="shop">+ 商铺</button>
+        <button class="chip" data-sp="res">+ 住宅</button>
+        <button class="chip" data-sp="sedan">+ 轿车</button>
+        <button class="chip" data-sp="police">+ 警车</button>
+        <button class="chip" data-sp="bus">+ 公交车</button>
+        <button class="chip" data-sp="truck">+ 卡车</button>
+        <button class="chip warn" data-sp="tanker">+ 油罐车</button>
+        <button class="chip" data-sp="tree">+ 树木</button>
+        <button class="chip" data-sp="sakura">+ 樱花树</button>
+        <button class="chip" data-sp="palm">+ 棕榈树</button>
+        <button class="chip" data-sp="lamp">+ 路灯</button>
+        <button class="chip" data-sp="hydrant">+ 消防栓</button>
+        <button class="chip" data-sp="fountain">+ 喷泉</button>
+        <button class="chip" data-sp="peds">+ 行人×6</button>
+      </div>
+      <div class="btn-grid c3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:4px">
+        <button class="chip" id="btn-home">回舞台</button>
+        <button class="chip" id="btn-clean">清空焦痕</button>
+        <button class="chip warn" id="btn-reset">重置 (N)</button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div id="help" class="card">
+  <b>WASD</b> 移动 · <b>Shift</b> 冲撞 · <b>左键/J</b> 左右挠击 · <b>右键/K</b> 喷火 · <b>F/L</b> 火焰甩尾 · <b>空格</b> 跺脚裂地 · <b>R</b> 咆哮 · <b>G/U</b> 原子吐息 · <b>Q/E</b> 旋转 · <b>滚轮</b> 缩放 · <b>N</b> 重置 · <b>`</b> 面板
+</div>
+<div id="toast"></div>
+<div id="loading">正在生成像素素材… 0%</div>
+<div id="err" class="hidden"></div>
+
+<script>
+window.addEventListener('error', function (e) {
+  var el = document.getElementById('err');
+  el.classList.remove('hidden');
+  el.textContent += (e.message || e) + '  @' + (e.filename || '').split('/').pop() + ':' + e.lineno + '\n';
+});
+window.addEventListener('unhandledrejection', function (e) {
+  var el = document.getElementById('err');
+  el.classList.remove('hidden');
+  el.textContent += 'Promise: ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason) + '\n';
+});
+</script>
+<script src="../src/core.js"></script>
+<script src="../src/voxel.js"></script>
+<script src="../src/assets.js"></script>
+<script src="../src/render.js"></script>
+<script src="../src/world.js"></script>
+<script src="../src/particles.js"></script>
+<script src="../src/entities.js"></script>
+<script src="../src/monster.js"></script>
+<script src="../src/audio.js"></script>
+<script>
+(function (MG) {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const CFG = MG.CONFIG;
+  const MS = MG.MonsterStyle;
+  const STAGE_SIZE = 560;
+  const CX = STAGE_SIZE / 2;
+  const CY = STAGE_SIZE / 2 + 12;
+
+  let time = 0, fps = 60, timeScale = 1, paused = false, stepOnce = false;
+  let autoOrbit = false, camVel = 0, midDragX = null;
+  let showGrid = true, showGizmo = true, carsDrive = false, pedsActive = true, rigidCompare = false;
+  let audioUnlocked = false, toastTimer = 0;
+  MG.DEBUG_INF_FIRE = true;
+
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+  }
+
+  function paintStudioGround() {
+    const S = STAGE_SIZE;
+    const cv = MG.World.ground || document.createElement('canvas');
+    cv.width = cv.height = S;
+    const g = (MG.World.gctx = cv.getContext('2d'));
+    g.fillStyle = '#fcfcfd';
+    g.fillRect(0, 0, S, S);
+    g.strokeStyle = '#e2e6f0';
+    g.lineWidth = 4;
+    g.strokeRect(2, 2, S - 4, S - 4);
+
+    if (showGrid) {
+      g.fillStyle = '#f0f2f7';
+      for (let t = 16; t < S; t += 16) { g.fillRect(t, 0, 1, S); g.fillRect(0, t, S, 1); }
+      g.fillStyle = '#e4e8f2';
+      for (let t = 64; t < S; t += 64) { g.fillRect(t, 0, 1, S); g.fillRect(0, t, S, 1); }
+    }
+
+    // 柔和分区几何底垫
+    const zones = [
+      { x: 76,  y: 72,  w: 408, h: 132, fill: 'rgba(238, 243, 252, 0.78)', stroke: '#dce3f2' }, // 北：建筑与新摩天楼展示区
+      { x: 368, y: 222, w: 120, h: 148, fill: 'rgba(244, 241, 254, 0.78)', stroke: '#e2ddf5' }, // 东：车辆
+      { x: 72,  y: 222, w: 120, h: 148, fill: 'rgba(236, 249, 242, 0.78)', stroke: '#d6ecdf' }, // 西：道具
+      { x: 176, y: 382, w: 208, h: 82,  fill: 'rgba(254, 245, 237, 0.78)', stroke: '#f3e1d2' }, // 南：行人
+    ];
+    for (const z of zones) {
+      g.fillStyle = z.fill; g.fillRect(z.x, z.y, z.w, z.h);
+      g.strokeStyle = z.stroke; g.lineWidth = 1; g.strokeRect(z.x + 0.5, z.y + 0.5, z.w - 1, z.h - 1);
+    }
+
+    // 中央怪兽展示圆台 + 微阴影外晕
+    g.fillStyle = 'rgba(30, 41, 68, 0.04)';
+    g.beginPath(); g.arc(CX + 2, CY + 2.5, 69, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(CX, CY, 68, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#e2e6f2'; g.lineWidth = 1;
+    for (const r of [24, 44, 68]) { g.beginPath(); g.arc(CX, CY, r, 0, Math.PI * 2); g.stroke(); }
+    g.fillStyle = '#e8ecf5';
+    g.fillRect(CX - 72, CY, 144, 1); g.fillRect(CX, CY - 72, 1, 144);
+    g.fillStyle = '#cbd2e2';
+    g.beginPath(); g.moveTo(CX, CY + 65); g.lineTo(CX - 3, CY + 60); g.lineTo(CX + 3, CY + 60); g.closePath(); g.fill();
+    MG.World.ground = cv;
+  }
+
+  function buildStudioScene(keepMonsterPos) {
+    const W = MG.World, A = MG.Assets;
+    const prevM = keepMonsterPos && W.monster ? { x: W.monster.x, y: W.monster.y, h: W.monster.heading } : null;
+    W.rng = new MG.RNG(2026);
+    W.infinite = false;
+    W.N = 4; W.size = STAGE_SIZE;
+    W.buildings = []; W.props = []; W.cars = []; W.peds = []; W.slabs = [];
+    W.fireZones = []; W.fissures = [];
+    W.blocks = [{ i: 0, j: 0, x: 185, y: 400, type: 'park' }];
+    W.grid = new MG.Grid(32, STAGE_SIZE);
+    W.dgrid = new MG.Grid(32, STAGE_SIZE);
+    W.totalValue = 0; W.destroyedValue = 0;
+    W.spawnCar = () => {};
+    W.isWater = () => false;
+
+    paintStudioGround();
+    W.scorch = (x, y, r, a) => {
+      const g = W.gctx, grd = g.createRadialGradient(x, y, 0, x, y, r);
+      grd.addColorStop(0, `rgba(60,55,72,${(a || 0.25) * 0.48})`);
+      grd.addColorStop(1, 'rgba(60,55,72,0)');
+      g.fillStyle = grd; g.fillRect(x - r, y - r, r * 2, r * 2);
+    };
+    W.crater = (x, y, r) => {
+      W.scorch(x, y, r * 1.25, 0.3);
+      const g = W.gctx;
+      g.fillStyle = 'rgba(110,115,135,0.45)';
+      for (let k = 0; k < 6; k++) {
+        const a = Math.random() * Math.PI * 2;
+        let px = x, py = y;
+        for (let s = 0; s < r * 1.2; s += 2) {
+          px += Math.cos(a + MG.rr(-0.45, 0.45)) * 2;
+          py += Math.sin(a + MG.rr(-0.45, 0.45)) * 2;
+          g.fillRect(Math.round(px), Math.round(py), 1, 1);
+        }
+      }
+    };
+    W.rubbleStain = (b) => {
+      const g = W.gctx;
+      g.fillStyle = 'rgba(180,178,170,0.42)';
+      g.fillRect(b.x - b.hx - 2, b.y - b.hy - 2, b.hx * 2 + 4, b.hy * 2 + 4);
+      for (let i = 0; i < b.hx * b.hy * 0.22; i++) {
+        g.fillStyle = MG.pick(['#c8c5bc', '#a9a59c', '#d5d2ca']);
+        g.fillRect(b.x + MG.rr(-b.hx - 6, b.hx + 5), b.y + MG.rr(-b.hy - 6, b.hy + 5), MG.ri(1, 2), MG.ri(1, 2));
+      }
+    };
+
+    const putBld = (tpl, x, y, mode) => {
+      const b = new MG.Building(tpl, x, y);
+      if (mode === 'damaged') { b.damaged = true; b.hp = b.maxHp * 0.45; }
+      else if (mode === 'rubble') { b.state = 'rubble'; b.damaged = true; b.hp = 0; b.hgt = tpl.rubble.count; W.rubbleStain(b); }
+      W.buildings.push(b);
+      W.grid.insert(b, x - b.hx, y - b.hy, x + b.hx, y + b.hy);
+      W.totalValue += b.value;
+    };
+
+    // 北区：陈列各类无线体素建筑（后排：小屋/商铺/优化办公/L形/双子塔/圆柱塔/电视塔/商场；前排：加油站/中塔/摩天楼/损坏/瓦砾）
+    putBld(A.buildings.small[0],    96, 100);
+    putBld(A.buildings.small[4],   126, 100);
+    putBld(A.buildings.medium[0],  162, 100);
+    putBld(A.buildings.medium[10], 208, 100);
+    putBld(A.buildings.large[4],   268, 100);
+    putBld(A.buildings.large[6],   328, 100);
+    putBld(A.buildings.landmark[1],384, 100);
+    putBld(A.buildings.mall[0],    444, 100);
+    putBld(A.buildings.gas[0],     136, 166);
+    putBld(A.buildings.medium[6],  190, 166);
+    putBld(A.buildings.large[0],   254, 166);
+    putBld(A.buildings.large[1],   326, 166);
+    putBld(A.buildings.large[3],   398, 166, 'damaged');
+    putBld(A.buildings.large[0],   462, 166, 'rubble');
+
+    // 东区：车辆
+    const putCar = (idx, x, y, heading, wreck) => {
+      const c = new MG.Car(A.cars[idx], true, x, y, 1);
+      c.x = x; c.y = y; c.heading = heading; c.turn = heading - Math.PI / 2;
+      c.studioOrbit = Math.atan2(y - CY, x - CX);
+      if (wreck) { c.state = 'wreck'; c.wreckT = 9999; }
+      W.cars.push(c);
+    };
+    putCar(0,  392, 246, Math.PI * 0.5);
+    putCar(1,  414, 246, Math.PI * 0.5);
+    putCar(2,  436, 246, Math.PI * 0.5);
+    putCar(8,  458, 246, Math.PI * 0.5);
+    putCar(10, 392, 286, Math.PI * 0.5);
+    putCar(11, 418, 290, Math.PI * 0.5);
+    putCar(13, 446, 288, Math.PI * 0.5);
+    putCar(15, 392, 332, Math.PI * 0.5);
+    putCar(12, 424, 334, 0);
+    putCar(0,  458, 334, Math.PI * 0.5, true);
+
+    // 西区：道具
+    const putProp = (kind, x, y, extra, burnt) => {
+      const p = new MG.Prop(kind, x, y, extra);
+      if (burnt) p.burnt = true;
+      W.props.push(p);
+      W.grid.insert(p, x - p.rad, y - p.rad, x + p.rad, y + p.rad);
+      W.totalValue += p.value;
+    };
+    putProp('tree', 96, 246, 0);
+    putProp('tree', 124, 246, 4);
+    putProp('tree', 152, 246, 6);
+    putProp('tree', 96, 276, 3);
+    putProp('tree', 124, 276, 0, true);
+    putProp('lamp', 162, 274);
+    putProp('lamp', 162, 304);
+    putProp('lamp', 162, 334);
+    putProp('hydrant', 140, 302);
+    putProp('hydrant', 140, 322);
+    putProp('hydrant', 140, 340);
+    putProp('fountain', 106, 322);
+
+    // 南区：行人
+    for (let i = 0; i < 12; i++) {
+      const col = i % 6, row = Math.floor(i / 6);
+      const ped = new MG.Ped(A.peds[i], W.blocks[0], 0);
+      ped.x = 212 + col * 26; ped.y = 408 + row * 24;
+      ped.heading = -Math.PI / 2; ped.turn = ped.heading - Math.PI / 2;
+      W.peds.push(ped);
+    }
+
+    W.monster = new MG.Monster(prevM ? prevM.x : CX, prevM ? prevM.y : CY);
+    W.monster.heading = prevM ? prevM.h : Math.PI * 0.5;
+    W.monster.turn = W.monster.heading - Math.PI / 2;
+
+    MG.Particles.clear();
+    MG.Score.reset();
+    MG.Render.clearCache();
+  }
+
+  function spawnInFront(kind) {
+    const W = MG.World, A = MG.Assets, m = W.monster;
+    const dist = (kind === 'stadium' || kind === 'pyramid' || kind === 'opera') ? 68 : (kind === 'tower' || kind === 'twin' || kind === 'mall' || kind === 'tv' || kind === 'eiffel' || kind === 'liberty' || kind === 'bigben' || kind === 'pisa' || kind === 'pagoda') ? 56 : (kind === 'mtower' || kind === 'cyl' || kind === 'lbuild' || kind === 'office' || kind === 'gas' || kind === 'oil' || kind === 'fountain') ? 46 : 34;
+    const x = MG.clamp(Math.round(m.x + Math.cos(m.heading) * dist), 40, STAGE_SIZE - 40);
+    const y = MG.clamp(Math.round(m.y + Math.sin(m.heading) * dist), 40, STAGE_SIZE - 40);
+    const addB = (pool) => {
+      const tpl = MG.pick(pool);
+      const b = new MG.Building(tpl, x, y);
+      W.buildings.push(b); W.grid.insert(b, x - b.hx, y - b.hy, x + b.hx, y + b.hy);
+    };
+    if (kind === 'tower') addB(A.buildings.large.filter((t) => t.kind === 'tower'));
+    else if (kind === 'twin') addB(A.buildings.large.filter((t) => t.kind === 'twinTower'));
+    else if (kind === 'cyl') addB([...A.buildings.medium, ...A.buildings.large].filter((t) => t.kind === 'cylTower'));
+    else if (kind === 'lbuild') addB(A.buildings.medium.filter((t) => t.kind === 'lBuilding'));
+    else if (kind === 'mtower') addB(A.buildings.medium.filter((t) => t.kind === 'tower'));
+    else if (kind === 'mall') addB(A.buildings.mall);
+    else if (kind === 'gas') addB(A.buildings.gas);
+    else if (kind === 'oil') addB(A.buildings.oil);
+    else if (kind === 'stadium') addB(A.buildings.landmark.filter((t) => t.kind === 'stadium'));
+    else if (kind === 'tv') addB(A.buildings.landmark.filter((t) => t.kind === 'tvTower'));
+    else if (kind === 'eiffel' || kind === 'liberty' || kind === 'bigben' || kind === 'pyramid' || kind === 'pisa' || kind === 'opera' || kind === 'pagoda') {
+      addB(A.buildings.landmark.filter((t) => t.kind === kind));
+    }
+    else if (kind === 'house') addB(A.buildings.small.slice(0, 4));
+    else if (kind === 'shop') addB(A.buildings.small.slice(4, 7));
+    else if (kind === 'res') addB(A.buildings.small.slice(7, 11));
+    else if (kind === 'office') addB(A.buildings.medium.slice(0, 4));
+    else if (kind === 'sedan' || kind === 'police' || kind === 'bus' || kind === 'truck' || kind === 'tanker') {
+      const tpl = kind === 'tanker' ? A.tanker : kind === 'police' ? A.cars[10] : kind === 'bus' ? A.cars[11] : kind === 'truck' ? A.cars[13] : MG.pick(A.cars.slice(0, 8));
+      const c = new MG.Car(tpl, false, y, x, 1);
+      c.x = x; c.y = y; c.heading = m.heading + Math.PI * 0.5; c.turn = c.heading - Math.PI / 2;
+      W.cars.push(c);
+    } else if (kind === 'sakura' || kind === 'palm') {
+      const p = new MG.Prop('tree', x, y, kind === 'sakura' ? MG.ri(4, 5) : 6);
+      W.props.push(p); W.grid.insert(p, x - p.rad, y - p.rad, x + p.rad, y + p.rad);
+    } else if (kind === 'tree' || kind === 'lamp' || kind === 'hydrant' || kind === 'fountain') {
+      const p = new MG.Prop(kind, x, y, MG.ri(0, 3));
+      W.props.push(p); W.grid.insert(p, x - p.rad, y - p.rad, x + p.rad, y + p.rad);
+    } else if (kind === 'peds') {
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const ped = new MG.Ped(MG.pick(A.peds), W.blocks[0], 0);
+        ped.x = MG.clamp(x + Math.cos(a) * 14, 16, STAGE_SIZE - 16);
+        ped.y = MG.clamp(y + Math.sin(a) * 14, 16, STAGE_SIZE - 16);
+        W.peds.push(ped);
+      }
+    }
+    MG.Particles.dustRing(x, y, 8, 16, 2.5);
+  }
+
+  function drawGroundGizmos(ctx) {
+    if (!showGizmo || !MG.World.monster) return;
+    const m = MG.World.monster;
+    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = 'rgba(47, 158, 68, 0.45)';
+    ctx.beginPath(); ctx.arc(m.x, m.y, m.colR, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([2, 2]);
+    ctx.strokeStyle = 'rgba(217, 119, 6, 0.35)';
+    ctx.beginPath(); ctx.arc(m.x, m.y, 38, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(14, 165, 233, 0.28)';
+    ctx.beginPath(); ctx.arc(m.x, m.y, 56, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(47, 158, 68, 0.55)';
+    ctx.beginPath(); ctx.moveTo(m.x, m.y);
+    ctx.lineTo(m.x + Math.cos(m.heading) * 26, m.y + Math.sin(m.heading) * 26); ctx.stroke();
+  }
+
+  function drawPortGizmo(ctx) {
+    if (!showGizmo || !MG.World.monster) return;
+    const m = MG.World.monster, Cam = MG.Cam;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const port = m.mouthPose();
+    const p0 = Cam.project(port.x, port.y, port.z, {});
+    const p1 = Cam.project(port.x + port.fx * 16, port.y + port.fy * 16, port.z - 2, {});
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(p0.sx, p0.sy); ctx.lineTo(p1.sx, p1.sy); ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(Math.round(p0.sx) - 2, Math.round(p0.sy) - 2, 4, 4);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(Math.round(p0.sx) - 1, Math.round(p0.sy) - 1, 2, 2);
+  }
+
+  function rebuildDGrid() {
+    const W = MG.World, dg = W.dgrid;
+    dg.clear();
+    for (const c of W.cars) if (!c.gone) dg.insert(c, c.x - c.rad, c.y - c.rad, c.x + c.rad, c.y + c.rad);
+    for (const p of W.peds) if (!p.dead) dg.insert(p, p.x - 2, p.y - 2, p.x + 2, p.y + 2);
+  }
+
+  function centerCamOnMonster(snap, dt) {
+    const Cam = MG.Cam, m = MG.World.monster;
+    const up = { x: Math.sin(Cam.angle), y: -Math.cos(Cam.angle) };
+    const lift = Cam.zoom >= 4 ? 32 : 24;
+    const lx = m.x + (snap ? 0 : m.vx * 0.25) + up.x * lift;
+    const ly = m.y + (snap ? 0 : m.vy * 0.25) + up.y * lift;
+    if (snap) { Cam.x = lx; Cam.y = ly; Cam.update(1, lx, ly); }
+    else Cam.update(dt, lx, ly);
+  }
+
+  function step(dt) {
+    const In = MG.Input, W = MG.World, Cam = MG.Cam, m = W.monster;
+    if (!audioUnlocked && (In.mouse.left || In.mouse.right || Object.keys(In.pressed).length > 0)) {
+      audioUnlocked = true; MG.Audio.unlock();
+    }
+    if (In.hit('Backquote')) togglePanel();
+    if (In.hit('KeyN')) { buildStudioScene(false); centerCamOnMonster(true); return; }
+    if (In.hit('KeyM')) { $('opt-mute').checked = MG.Audio.toggleMute(); }
+    if (In.hit('KeyP') || In.hit('Escape')) { paused = !paused; $('btn-pause').textContent = paused ? '继续' : '暂停'; MG.Audio.setFire(false); }
+
+    let rotIn = 0;
+    if (In.down('KeyQ')) rotIn -= 1;
+    if (In.down('KeyE')) rotIn += 1;
+    if (rotIn !== 0) { autoOrbit = false; $('btn-orbit').textContent = '自动环绕'; }
+    camVel += (rotIn * 1.9 - camVel) * Math.min(1, dt * 10);
+    if (Math.abs(camVel) < 0.002 && rotIn === 0) camVel = 0;
+    Cam.angle = MG.wrap(Cam.angle + (camVel + (autoOrbit ? 0.55 : 0)) * dt);
+    if (In.mouse.middle) {
+      if (midDragX !== null) Cam.angle = MG.wrap(Cam.angle + (In.mouse.x - midDragX) * 0.008);
+      midDragX = In.mouse.x;
+    } else midDragX = null;
+    if (In.wheel !== 0) {
+      MG.Render.setZoom(Cam.zoom - Math.sign(In.wheel));
+      $('sl-zoom').value = Cam.zoom; $('v-zoom').textContent = Cam.zoom + '×';
+    }
+
+    const runSim = !paused || stepOnce;
+    const simDt = stepOnce ? (1 / 60) : dt * timeScale;
+    stepOnce = false;
+
+    if (runSim) {
+      if (MG.hitstop > 0) {
+        MG.hitstop = Math.max(0, MG.hitstop - dt);
+        centerCamOnMonster(false, dt);
+        return;
+      }
+      time += simDt;
+      rebuildDGrid();
+      m.update(simDt, true);
+      syncActionButtons();
+      for (const b of W.buildings) if (b.burning > 0 || b.state === 'collapsing' || b.hitShake > 0 || b.burnTimer > 0 || b.fallingSegs || b.dropBounce > 0) b.update(simDt);
+      const pruneDbg = (arr) => {
+        if (!arr || !arr.length) return;
+        for (let i = arr.length - 1; i >= 0; i--) {
+          arr[i].update(simDt);
+          if (arr[i].gone) arr.splice(i, 1);
+        }
+      };
+      pruneDbg(W.slabs);
+      pruneDbg(W.fireZones);
+      pruneDbg(W.fissures);
+      for (const p of W.props) if (!p.gone) p.update(simDt, time);
+      for (const c of W.cars) {
+        if (c.gone) continue;
+        if (c.state === 'fly' || c.state === 'burn' || c.state === 'wreck' || c.state === 'flat' || c.state === 'pitfall') c.update(simDt);
+        else if (carsDrive) {
+          const r = 178;
+          c.studioOrbit = (c.studioOrbit || 0) + simDt * (c.speed / r);
+          const nx = CX + Math.cos(c.studioOrbit) * r, ny = CY + Math.sin(c.studioOrbit) * r;
+          c.heading = Math.atan2(ny - c.y, nx - c.x); c.turn = c.heading - Math.PI / 2;
+          c.x = nx; c.y = ny;
+        }
+      }
+      for (const p of W.peds) {
+        if (p.dead) continue;
+        if (p.onFire > 0 || p.fallingPit) { p.update(simDt); continue; }
+        if (pedsActive) {
+          const dm = Math.hypot(p.x - m.x, p.y - m.y);
+          if (dm < 92) p.scare(m.x, m.y, 3.0);
+          if (p.alert > 0) p.alert -= simDt;
+          if (p.panic > 0) {
+            p.panic -= simDt;
+            const spd = p.speed * 2.5;
+            p.x = MG.clamp(p.x + p.fx * spd * simDt, 14, STAGE_SIZE - 14);
+            p.y = MG.clamp(p.y + p.fy * spd * simDt, 14, STAGE_SIZE - 14);
+            p.heading = Math.atan2(p.fy, p.fx); p.turn = p.heading - Math.PI / 2;
+            p.anim += simDt * 16;
+          } else p.anim += simDt * 2.5;
+        } else { p.alert = 0; p.panic = 0; p.anim += simDt * 2.0; }
+      }
+      MG.Particles.update(simDt);
+      MG.Score.update(simDt);
+    }
+
+    centerCamOnMonster(false, dt);
+  }
+
+  function togglePanel() {
+    const hid = $('panel').classList.toggle('hidden');
+    $('toggle-btn').textContent = hid ? '展开面板 (`)' : '收起面板 (`)';
+  }
+
+  function syncActionButtons() {
+    const d = MG.World.monster && MG.World.monster.demoAction;
+    document.querySelectorAll('#act-btns button').forEach((b) => {
+      b.classList.toggle('on', !!d && b.dataset.act === d);
+    });
+  }
+
+  const colorInputs = {};
+  function applyPaletteObj(obj) {
+    for (const d of MS.COLOR_DEFS) {
+      if (obj[d.key]) {
+        MS.COLORS[d.key] = obj[d.key];
+        if (colorInputs[d.key]) {
+          colorInputs[d.key].inp.value = obj[d.key];
+          colorInputs[d.key].hex.textContent = obj[d.key].slice(1);
+        }
+      }
+    }
+    MS.rebuildColorLUT();
+    if (MG.World.monster) MS.syncStripColors(MG.World.monster.currentStrip());
+  }
+
+  function syncEyeUI() {
+    document.querySelectorAll('#eye-btns button').forEach((b) => b.classList.toggle('on', b.dataset.eye === MS.EYE_CFG.style));
+    $('sl-esize').value = MS.EYE_CFG.eyeSize; $('v-esize').textContent = MS.EYE_CFG.eyeSize.toFixed(2);
+    $('sl-psize').value = MS.EYE_CFG.pupilSize; $('v-psize').textContent = MS.EYE_CFG.pupilSize.toFixed(2);
+    $('opt-sparkle').checked = MS.EYE_CFG.sparkle;
+    $('opt-eyerim').checked = MS.EYE_CFG.rim;
+  }
+
+  function buildColorUI() {
+    const pBar = $('preset-bar');
+    for (const pr of MS.PRESETS) {
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'preset-btn';
+      btn.innerHTML = `<i class="sw" style="background:${pr.c.body}"></i><i class="sw" style="background:${pr.c.scale}"></i>${pr.name}`;
+      btn.onclick = () => { applyPaletteObj(pr.c); showToast(`已切换配色：${pr.name}`); };
+      pBar.appendChild(btn);
+    }
+    const grid = $('color-grid');
+    for (const d of MS.COLOR_DEFS) {
+      const lbl = document.createElement('label');
+      lbl.className = 'col-item';
+      lbl.innerHTML = `<span class="lbl">${d.label}</span><span class="col-right"><span class="hex">${d.def.slice(1)}</span><input type="color" value="${d.def}"></span>`;
+      const inp = lbl.querySelector('input');
+      const hex = lbl.querySelector('.hex');
+      inp.addEventListener('input', () => {
+        MS.COLORS[d.key] = inp.value;
+        hex.textContent = inp.value.slice(1);
+        MS.rebuildColorLUT();
+        if (MG.World.monster) MS.syncStripColors(MG.World.monster.currentStrip());
+      });
+      colorInputs[d.key] = { inp, hex };
+      grid.appendChild(lbl);
+    }
+    $('btn-reset-pal').onclick = () => { applyPaletteObj(MS.PRESETS[0].c); showToast('已恢复默认绿红配色'); };
+    $('btn-copy-pal').onclick = () => {
+      const txt = JSON.stringify({ colors: MS.COLORS, eye: MS.EYE_CFG }, null, 2);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => showToast('配色 & 眼睛配置已复制')).catch(() => prompt('复制当前配置 JSON：', txt));
+      } else {
+        prompt('复制当前配置 JSON：', txt);
+      }
+    };
+  }
+
+  function bindUI() {
+    buildColorUI();
+    document.querySelectorAll('#eye-btns button').forEach((b) => {
+      b.onclick = () => { MS.EYE_CFG.style = b.dataset.eye; syncEyeUI(); MS.markEyeDirty(); };
+    });
+    $('sl-esize').oninput = (e) => { MS.EYE_CFG.eyeSize = parseFloat(e.target.value); $('v-esize').textContent = MS.EYE_CFG.eyeSize.toFixed(2); MS.markEyeDirty(); };
+    $('sl-psize').oninput = (e) => { MS.EYE_CFG.pupilSize = parseFloat(e.target.value); $('v-psize').textContent = MS.EYE_CFG.pupilSize.toFixed(2); MS.markEyeDirty(); };
+    $('opt-sparkle').onchange = (e) => { MS.EYE_CFG.sparkle = e.target.checked; MS.markEyeDirty(); };
+    $('opt-eyerim').onchange = (e) => { MS.EYE_CFG.rim = e.target.checked; MS.markEyeDirty(); };
+    $('btn-reset-eye').onclick = () => { Object.assign(MS.EYE_CFG, MS.EYE_DEF); syncEyeUI(); MS.markEyeDirty(); showToast('已恢复默认眼睛参数'); };
+    $('toggle-btn').onclick = togglePanel;
+
+    document.querySelectorAll('#act-btns button').forEach((b) => {
+      b.onclick = () => {
+        const m = MG.World.monster; if (!m) return;
+        MG.Audio.unlock(); audioUnlocked = true;
+        const act = b.dataset.act, loop = $('opt-loop').checked;
+        if (act === 'blink') { m.triggerBlink(); return; }
+        if (act === 'bloom') { m.triggerBloom(); return; }
+        if (act === 'idle') { m.demoAction = null; return; }
+        if (act === 'walk' || act === 'sprint' || act === 'fire') {
+          m.demoAction = m.demoAction === act ? null : act;
+          syncActionButtons(); return;
+        }
+        if (loop) { m.demoAction = m.demoAction === act ? null : act; syncActionButtons(); }
+        else {
+          m.demoAction = null;
+          if (act === 'punch') m.triggerPunch();
+          if (act === 'stomp') m.triggerStomp(true);
+          if (act === 'tail') m.triggerTail(true);
+          if (act === 'roar') m.triggerRoar(true);
+          if (act === 'atomic') m.triggerAtomic(true);
+        }
+      };
+    });
+
+    document.querySelectorAll('#spd-btns button').forEach((b) => {
+      b.onclick = () => {
+        timeScale = parseFloat(b.dataset.spd);
+        document.querySelectorAll('#spd-btns button').forEach((x) => x.classList.toggle('on', x === b));
+      };
+    });
+    $('btn-pause').onclick = () => { paused = !paused; $('btn-pause').textContent = paused ? '继续' : '暂停'; MG.Audio.setFire(false); };
+    $('btn-step').onclick = () => { paused = true; $('btn-pause').textContent = '继续'; stepOnce = true; };
+
+    const bindSl = (id, vid, obj, key) => {
+      const el = $(id), vl = $(vid);
+      el.oninput = () => { obj[key] = parseFloat(el.value); vl.textContent = obj[key].toFixed(2); };
+    };
+    const T = MG.ANIM_TUNE;
+    bindSl('sl-pitch', 'v-pitch', T, 'pitchAmp');
+    bindSl('sl-roll', 'v-roll', T, 'rollAmp');
+    bindSl('sl-twist', 'v-twist', T, 'twistAmp');
+    bindSl('sl-sqy', 'v-sqy', T, 'squashAmp');
+    bindSl('sl-gait', 'v-gait', T, 'gaitSpeed');
+
+    const applyTuneUI = () => {
+      $('sl-pitch').value = T.pitchAmp; $('v-pitch').textContent = T.pitchAmp.toFixed(2);
+      $('sl-roll').value = T.rollAmp; $('v-roll').textContent = T.rollAmp.toFixed(2);
+      $('sl-twist').value = T.twistAmp; $('v-twist').textContent = T.twistAmp.toFixed(2);
+      $('sl-sqy').value = T.squashAmp; $('v-sqy').textContent = T.squashAmp.toFixed(2);
+      $('sl-gait').value = T.gaitSpeed; $('v-gait').textContent = T.gaitSpeed.toFixed(2);
+    };
+    $('btn-rigid').onclick = () => {
+      rigidCompare = !rigidCompare;
+      if (rigidCompare) { T.pitchAmp = T.rollAmp = T.twistAmp = T.squashAmp = 0; $('btn-rigid').textContent = '恢复弹性'; }
+      else { T.pitchAmp = T.rollAmp = T.twistAmp = T.squashAmp = 1; $('btn-rigid').textContent = '对比僵硬'; }
+      applyTuneUI();
+    };
+    $('btn-reset-tune').onclick = () => {
+      rigidCompare = false; $('btn-rigid').textContent = '对比僵硬';
+      T.pitchAmp = T.rollAmp = T.twistAmp = T.squashAmp = T.gaitSpeed = 1;
+      applyTuneUI();
+    };
+
+    $('sl-zoom').oninput = (e) => { const z = parseInt(e.target.value, 10); MG.Render.setZoom(z); $('v-zoom').textContent = z + '×'; };
+    bindSl('sl-csq', 'v-csq', CFG, 'squash');
+    bindSl('sl-csp', 'v-csp', CFG, 'spacing');
+    $('btn-orbit').onclick = () => { autoOrbit = !autoOrbit; $('btn-orbit').textContent = autoOrbit ? '停止环绕' : '自动环绕'; };
+    document.querySelectorAll('#ang-btns button').forEach((b) => {
+      b.onclick = () => { autoOrbit = false; $('btn-orbit').textContent = '自动环绕'; MG.Cam.angle = parseFloat(b.dataset.ang) * Math.PI / 180; };
+    });
+
+    $('opt-shadow').onchange = (e) => { MG.Render.theme.showShadow = e.target.checked; };
+    $('opt-outline').onchange = (e) => { MG.Render.theme.showOutline = e.target.checked; };
+    $('opt-grid').onchange = (e) => { showGrid = e.target.checked; paintStudioGround(); };
+    $('opt-gizmo').onchange = (e) => { showGizmo = e.target.checked; };
+    $('opt-inffire').onchange = (e) => { MG.DEBUG_INF_FIRE = e.target.checked; };
+    $('opt-cars').onchange = (e) => { carsDrive = e.target.checked; };
+    $('opt-peds').onchange = (e) => { pedsActive = e.target.checked; };
+    $('opt-mute').onchange = (e) => { if (e.target.checked !== MG.Audio.isMuted()) MG.Audio.toggleMute(); };
+
+    document.querySelectorAll('#spawn-btns button').forEach((b) => { b.onclick = () => spawnInFront(b.dataset.sp); });
+    $('btn-home').onclick = () => { const m = MG.World.monster; m.x = CX; m.y = CY; m.vx = m.vy = 0; m.heading = Math.PI * 0.5; };
+    $('btn-clean').onclick = paintStudioGround;
+    $('btn-reset').onclick = () => { buildStudioScene(false); centerCamOnMonster(true); };
+  }
+
+  function boot() {
+    const canvas = $('game');
+    MG.Score.init();
+    MG.Input.init(canvas);
+    MG.Render.init(canvas);
+
+    Object.assign(MG.Render.theme, {
+      bg: '#f1f3f8',
+      softShadow: 'rgba(28, 38, 66, 0.065)',
+      shadow: 'rgba(28, 38, 66, 0.125)',
+      showShadow: true,
+      outline: MS.COLORS.outline,
+      showOutline: true,
+      toonOutline: '#1e2538',
+      showToonOutline: true,
+      silhouetteAlpha: 0.22,
+      onGround: drawGroundGizmos,
+      onOverlay: drawPortGizmo,
+    });
+
+    const qs = new URLSearchParams(location.search);
+    const startZoom = parseInt(qs.get('zoom') || '2', 10) || 2;
+    MG.Render.setZoom(startZoom);
+    $('sl-zoom').value = MG.Cam.zoom; $('v-zoom').textContent = MG.Cam.zoom + '×';
+    MG.Cam.angle = (qs.has('ang') ? parseFloat(qs.get('ang')) : 32) * Math.PI / 180;
+
+    bindUI();
+    if (qs.has('preset')) {
+      const idx = parseInt(qs.get('preset'), 10);
+      if (MS.PRESETS[idx]) applyPaletteObj(MS.PRESETS[idx].c);
+    }
+    if (qs.has('eye')) MS.EYE_CFG.style = qs.get('eye');
+    if (qs.has('es')) MS.EYE_CFG.eyeSize = MG.clamp(parseFloat(qs.get('es')) || MS.EYE_DEF.eyeSize, 0.7, 1.45);
+    if (qs.has('ps')) MS.EYE_CFG.pupilSize = MG.clamp(parseFloat(qs.get('ps')) || MS.EYE_DEF.pupilSize, 0.5, 1.5);
+    syncEyeUI();
+
+    MG.Assets.generate((p) => {
+      $('loading').textContent = `正在生成像素素材… ${Math.round(p * 100)}%`;
+    }).then(() => {
+      for (const st of MS.STRIPS) MG.validateStrip(st);
+      buildStudioScene(false);
+      centerCamOnMonster(true);
+      $('loading').classList.add('hidden');
+
+      if (qs.has('focus') && qs.get('focus') === 'tower') {
+        MG.World.monster.x = 278; MG.World.monster.y = 212;
+        MG.Cam.x = 278; MG.Cam.y = 148; MG.Cam.update(1, 278, 148);
+      }
+      if (qs.has('act')) {
+        const m = MG.World.monster, act = qs.get('act');
+        if (act === 'walk' || act === 'sprint' || act === 'fire') { m.demoAction = act; syncActionButtons(); }
+        else if (act === 'punch') m.triggerPunch();
+        else if (act === 'roar') m.triggerRoar(true);
+        else if (act === 'stomp') m.triggerStomp(true);
+        else if (act === 'tail') m.triggerTail(true);
+        else if (act === 'atomic') m.triggerAtomic(true);
+        for (let i = 0; i < 24; i++) step(1 / 60);
+      }
+
+      let last = performance.now(), statT = 0;
+      const loop = (now) => {
+        const raw = (now - last) / 1000;
+        last = now;
+        const dt = Math.min(0.05, Math.max(0.001, raw));
+        fps += (1 / Math.max(0.001, raw) - fps) * 0.12;
+        step(dt);
+        MS.drainOneDirtyStrip();
+        MG.Render.frame();
+        statT -= dt;
+        if (statT <= 0) {
+          statT = 0.06;
+          const m = MG.World.monster;
+          const deg = (r) => (r * 180 / Math.PI).toFixed(1) + '°';
+          $('stats').innerHTML =
+            `FPS <b>${Math.round(fps)}</b> · Draws <b>${MG.Render.draws}</b> · Cache <b>${MG.Render.cacheSize()}</b> · Ptc <b>${MG.Particles.list.length}</b>\n` +
+            `帧 <b>${m.poseName}</b> · 镜头 <b>${deg(MG.Cam.angle)}</b> · 倍速 <b>${paused ? 'PAUSE' : timeScale + '×'}</b>\n` +
+            `Pitch <b>${deg(m.pitch)}</b>  Roll <b>${deg(m.roll)}</b>  Twist <b>${deg(m.twist)}</b>  SqY <b>${m.squashY.toFixed(2)}</b>`;
+        }
+        MG.Input.endFrame();
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    });
+  }
+
+  window.addEventListener('DOMContentLoaded', boot);
+})(window.MG);
+</script>
+</body>
+</html>
