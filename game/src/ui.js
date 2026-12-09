@@ -25,6 +25,8 @@
       this.startBtn = $('start');
       this.startDailyBtn = $('start-daily');
       this.startSandboxBtn = $('start-sandbox');
+      this.startStoryBtn = $('start-story');
+      this.radioTag = $('radio-tag');
       this.dailySub = $('daily-sub');
       this.fireBar = $('fire-bar');
       this.rageBar = $('rage-bar');
@@ -88,6 +90,8 @@
       if (this.startBtn) this.startBtn.addEventListener('click', () => onStartMode('overdrive'));
       if (this.startDailyBtn) this.startDailyBtn.addEventListener('click', () => onStartMode('daily'));
       if (this.startSandboxBtn) this.startSandboxBtn.addEventListener('click', () => onStartMode('sandbox'));
+
+      if (this.startStoryBtn) this.startStoryBtn.addEventListener('click', () => onStartMode('story'));
 
       if (this.tabLbOd) this.tabLbOd.addEventListener('click', () => this.renderLeaderboard('overdrive'));
       if (this.tabLbDaily) this.tabLbDaily.addEventListener('click', () => this.renderLeaderboard('daily'));
@@ -195,6 +199,7 @@
       const cdMul = od ? (OD.cooldownMultiplier ?? 0.2) : 1;
 
       if (this.hudLeft) this.hudLeft.classList.toggle('overdrive', od);
+      if (this.radioTag) this.radioTag.classList.toggle('hidden', !(MG.Campaign && MG.Campaign.radioUnlocked));
       this.fireBar.classList.toggle('overdrive', od);
       this.fireBar.style.width = (od && OD.infiniteFire !== false ? 100 : (m.fire / M.fireMax) * 100).toFixed(1) + '%';
       if (this.rageBar) {
@@ -228,9 +233,17 @@
       // 顶部中央倒计时、OVERDRIVE 状态与预警横幅
       let bannerShown = false;
       if (G && this.timerBox) {
-        if (!G.timed) {
+        const C = MG.Campaign;
+        const missionFreezing = !!(C && C.isFreezingMainTimer && C.isFreezingMainTimer());
+        if (missionFreezing) {
+          if (this.sandboxSwitch) this.sandboxSwitch.classList.add('hidden');
+          this.timerBox.className = 'ufo';
+          this.timerStage.textContent = C.hudStageText();
+          this.timerVal.textContent = C.hudSubText(G.timed ? fmtTime(G.timeLeft) : '∞');
+          if (this.odBanner) this.odBanner.className = 'hidden';
+        } else if (!G.timed) {
           this.timerBox.className = 'sandbox';
-          this.timerStage.textContent = '🏙 自由沙盒';
+          this.timerStage.textContent = G.mode === 'story' ? '剧情试玩' : '🏙 自由沙盒';
           this.timerVal.textContent = '∞';
           if (this.sandboxSwitch) this.sandboxSwitch.classList.remove('hidden');
           if (this.odBanner) this.odBanner.classList.add('hidden');
@@ -238,7 +251,7 @@
           if (this.sandboxSwitch) this.sandboxSwitch.classList.add('hidden');
           const last5 = G.timeLeft > 0 && G.timeLeft <= 5.05;
           const warn = G.warnBannerT > 0 && !od;
-          this.timerBox.classList.remove('sandbox');
+          this.timerBox.classList.remove('sandbox', 'ufo');
           this.timerBox.classList.toggle('overdrive', od);
           this.timerBox.classList.toggle('last5', last5);
           this.timerBox.classList.toggle('warn', warn);
@@ -448,6 +461,31 @@
           const r = p.landmark ? 3 : 2;
           ctx.beginPath(); ctx.arc(ex, ey, r, 0, Math.PI * 2); ctx.fill();
           if (p.landmark) { ctx.strokeStyle = '#120e2a'; ctx.lineWidth = 1; ctx.stroke(); }
+        }
+
+        // 8) 剧情飞碟奇观 / 入侵 UFO / 友军坦克雷达亮绿标识
+        const C = MG.Campaign;
+        if (C && C.active && C.stage !== 'OFF') {
+          const drawBlip = (wx, wy, col, rad, ring) => {
+            let rx = (wx - ox) * sc, ry = (wy - oy) * sc;
+            if (rx < 4 || rx > sz - 4 || ry < 4 || ry > sz - 4) {
+              const dx = wx - m.x, dy = wy - m.y;
+              const k = (mid - 5) / Math.max(1, Math.abs(dx), Math.abs(dy));
+              rx = mid + dx * k; ry = mid + dy * k;
+            }
+            ctx.fillStyle = col;
+            ctx.beginPath(); ctx.arc(rx, ry, rad, 0, Math.PI * 2); ctx.fill();
+            if (ring) { ctx.strokeStyle = '#120e2a'; ctx.lineWidth = 1.2; ctx.stroke(); }
+          };
+          if (C.stage === 'FROZEN_HOOK' || C.stage === 'CAMP_WAITING') {
+            const pulseR = 3.6 + Math.sin(performance.now() * 0.008) * 1.1;
+            drawBlip(C.siteX, C.siteY, '#52ff9a', pulseR, true);
+          }
+          for (const tk of C.tanks) drawBlip(tk.x, tk.y, '#7bed9f', 2, false);
+          for (const u of C.ufos) if (!u.gone) drawBlip(u.x, u.y, '#52ff9a', u.role === 'commander' ? 4.2 : 3.2, true);
+          if (C.guardedLandmark && C.stage === 'WAVE_BATTLE') {
+            drawBlip(C.guardedLandmark.x, C.guardedLandmark.y, '#62efff', 4.5, true);
+          }
         }
         return;
       }

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GORO 调试沙盒 · 白底微阴影实验室</title>
+<link rel="stylesheet" href="../css/campaign.css">
 <style>
   * { box-sizing: border-box; }
   :root {
@@ -194,7 +195,6 @@
   .sim-cell.hot { background: #fff7ed; border-color: #fed7aa; color: #9a3412; }
   .sim-cell.hot b { color: #ea580c; }
   button.chip.od-on { background: #ea580c; color: #fff; border-color: #ea580c; box-shadow: 0 3px 10px rgba(234, 88, 12, 0.3); }
-
   #loading {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     background: rgba(245, 246, 250, 0.92); z-index: 20;
@@ -259,6 +259,24 @@
       <div class="checks" style="margin-top:2px">
         <label><input id="opt-od-cancel" type="checkbox" checked>命中取消后摇</label>
         <label><input id="opt-od-buf" type="checkbox" checked>预输入缓冲</label>
+      </div>
+    </div>
+
+    <!-- UFO 拯救市长长剧情调试模块 -->
+    <div class="sec" id="sec-ufo">
+      <div class="sec-title">
+        <span style="color:#15803d">🛸 剧情战役《拯救市长》调试</span>
+        <button class="mini" id="btn-ufo-stop">关闭剧情</button>
+      </div>
+      <div class="btn-grid c2">
+        <button class="chip" id="btn-ufo-hook">定格飞碟吸市长</button>
+        <button class="chip" id="btn-ufo-bow">老长官俯身对话</button>
+        <button class="chip" id="btn-ufo-inject">扎翻译针通电台</button>
+        <button class="chip" id="btn-ufo-wave">直接开启 UFO 战</button>
+      </div>
+      <div class="btn-grid c2">
+        <button class="chip" id="btn-ufo-crate">+ 投空投箱 [R]</button>
+        <button class="chip" id="btn-ufo-win">模拟第一章通关</button>
       </div>
     </div>
 
@@ -436,6 +454,7 @@
   <b>WASD</b> 移动 · <b>Shift</b> 冲撞 · <b>左键/J</b> 左右挠击 · <b>右键/K</b> 喷火 · <b>F/L</b> 火焰甩尾 · <b>空格</b> 跺脚裂地 · <b>R</b> 咆哮 · <b>G/U</b> 原子吐息 · <b>Q/E</b> 旋转 · <b>滚轮</b> 缩放 · <b>N</b> 重置 · <b>`</b> 面板
 </div>
 <div id="toast"></div>
+<div id="story-debug-hud"></div>
 <div id="od-sim-hud" class="hidden">
   <div class="t-tag" id="od-sim-tag">🔥 OVERDRIVE 模拟</div>
   <div class="t-val" id="od-sim-val">15.0s</div>
@@ -484,6 +503,8 @@ window.addEventListener('unhandledrejection', function (e) {
 <script src="../src/entities.js"></script>
 <script src="../src/monster.js"></script>
 <script src="../src/audio.js"></script>
+<script src="../src/story_comms.js"></script>
+<script src="../src/ufo_campaign.js"></script>
 <script>
 (function (MG) {
   'use strict';
@@ -796,7 +817,8 @@ window.addEventListener('unhandledrejection', function (e) {
 
     let rotIn = 0;
     if (In.down('KeyQ')) rotIn -= 1;
-    if (In.down('KeyE')) rotIn += 1;
+    const storyUsesE = !paused && MG.Campaign?.handleInput(In);
+    if (In.down('KeyE') && !storyUsesE) rotIn += 1;
     if (rotIn !== 0) { autoOrbit = false; $('btn-orbit').textContent = '自动环绕'; }
     camVel += (rotIn * 1.9 - camVel) * Math.min(1, dt * 10);
     if (Math.abs(camVel) < 0.002 && rotIn === 0) camVel = 0;
@@ -899,6 +921,7 @@ window.addEventListener('unhandledrejection', function (e) {
       }
       MG.Particles.update(simDt);
       MG.Score.update(simDt);
+      if (MG.Campaign && MG.Campaign.active) MG.Campaign.update(simDt);
     }
 
     centerCamOnMonster(false, dt);
@@ -1077,6 +1100,76 @@ window.addEventListener('unhandledrejection', function (e) {
       syncOdButtons();
     };
     bindOverdriveUI();
+    bindUfoDebugUI();
+  }
+
+  function bindUfoDebugUI() {
+    const C = MG.Campaign;
+    if (!C) return;
+    MG.StoryComms.mount($('story-debug-hud'));
+    $('btn-ufo-stop').onclick = () => {
+      C.reset();
+      const m = MG.World.monster;
+      if (m) { m.inputLocked = false; m.storyBow = 0; }
+      showToast('已关闭剧情战役');
+    };
+    $('btn-ufo-hook').onclick = () => {
+      MG.Audio.unlock(); audioUnlocked = true;
+      C.setupForMode('story', 1);
+      showToast('已布置：巨型飞碟定格吸市长（靠近后按 E 交互）');
+    };
+    $('btn-ufo-bow').onclick = () => {
+      MG.Audio.unlock(); audioUnlocked = true;
+      C.setupForMode('story', 1);
+      const m = MG.World.monster;
+      if (C.mayorActor) C.mayorActor.gone = true;
+      if (C.motherProp) C.motherProp.gone = true;
+      m.inputLocked = true; m.vx = 0; m.vy = 0;
+      C.stage = 'GENERAL_APPROACH'; C.stageT = 0;
+      showToast('测试：白胡子老长官走来 + 巨兽乖乖俯身对话');
+    };
+    $('btn-ufo-inject').onclick = () => {
+      MG.Audio.unlock(); audioUnlocked = true;
+      C.setupForMode('story', 1);
+      const m = MG.World.monster;
+      if (C.mayorActor) C.mayorActor.gone = true;
+      if (C.motherProp) C.motherProp.gone = true;
+      if (C.generalActor) {
+        C.generalActor.x = m.x + Math.cos(m.heading) * 24;
+        C.generalActor.y = m.y + Math.sin(m.heading) * 24;
+      }
+      m.inputLocked = true; m.storyBow = 1;
+      C.stage = 'BRIEFING_CHOICE';
+      C.startDialogue([['general', '准备接通联军电台。']], 'choice');
+      C.advanceDialogue();
+      C.acceptMission();
+      showToast('测试：脑波注射枪扎针 & 接通联军电台');
+    };
+    $('btn-ufo-wave').onclick = () => {
+      MG.Audio.unlock(); audioUnlocked = true;
+      C.setupForMode('story', 1);
+      if (C.mayorActor) C.mayorActor.gone = true;
+      if (C.motherProp) C.motherProp.gone = true;
+      MG.World.monster.inputLocked = false;
+      MG.World.monster.storyBow = 0;
+      C.radioUnlocked = true;
+      C.missionAccepted = true;
+      C.beginBattle();
+      showToast('已开启：联军坦克 + 巨兽防空反击战');
+    };
+    $('btn-ufo-crate').onclick = () => {
+      const m = MG.World.monster;
+      if (!C.active) C.setupForMode('story', 1);
+      if (C.stage !== 'WAVE_BATTLE') { C.radioUnlocked = true; C.missionAccepted = true; C.beginBattle(); }
+      C.onRescueHuman(m.x + Math.cos(m.heading) * 26, m.y + Math.sin(m.heading) * 26);
+    };
+    $('btn-ufo-win').onclick = () => {
+      if (!C.active) C.setupForMode('story', 1);
+      if (C.mayorActor) C.mayorActor.gone = true;
+      if (C.motherProp) C.motherProp.gone = true;
+      C.radioUnlocked = true;
+      C.enterVictory();
+    };
   }
 
   function syncOdButtons() {

@@ -129,6 +129,13 @@
     addCard('路灯', A.lamp.strip, { scale: 5 });
     addCard('消防栓', A.hydrant.strip, { scale: 8 });
     addCard('喷泉', A.fountain.strip, { scale: 4 });
+    addCard('外星母舰 UFO', A.ufoMother.strip, { scale: 2 });
+    addCard('入侵作战飞碟', A.ufoScout.strip, { scale: 3 });
+    addCard('联军主战坦克', A.tank.strip, { scale: 4 });
+    addCard('白胡子老长官(2帧)', A.general[0], { frames: A.general, scale: 6 });
+    addCard('被抓市长(2帧)', A.mayor[0], { frames: A.mayor, scale: 6 });
+    addCard('火星小章鱼兵(2帧)', A.marsAlien[0], { frames: A.marsAlien, scale: 6 });
+    addCard('补给箱 [R] 满怒气', A.crates.rage.strip, { scale: 6 });
     document.getElementById('status').textContent = `全部 ${cards.length} 项校验通过 (width % count === 0)`;
 
     let t = 0;

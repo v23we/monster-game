@@ -79,8 +79,9 @@
       const odMul = (MG.overdriveActive && MG.OVERDRIVE && MG.OVERDRIVE.enabled) ? (MG.OVERDRIVE.scoreMultiplier || 2) : 1;
       return this.mult * odMul;
     },
+    countsLocked() { return this.scoreLocked || !!MG.Campaign?.isFreezingMainTimer(); },
     add(base, kind, x, y, z, label, isChain) {
-      if (this.scoreLocked) return 0;
+      if (this.countsLocked()) return 0;
       this.combo++;
       if (this.combo > this.maxCombo) this.maxCombo = this.combo;
       this.comboTimer = 3.2;
@@ -657,6 +658,7 @@
     }
     // 积木式抽层：把受击高度附近的一段中间楼层打飞，上半截悬停片刻后砸落！
     popMiddleSlab(dx, dy) {
+      if (MG.Campaign?.isGuarding(this)) return false;
       const st = this.damaged ? this.tpl.damaged : this.tpl.intact;
       if (!this.segments) {
         this.segments = [{ z0: 0, z1: st.count - 1, curZ: 0, targetZ: 0, vz: 0, hoverT: 0 }];
@@ -717,7 +719,7 @@
       return true;
     }
     damage(amount, dx, dy, kind, opts) {
-      if (this.state !== 'ok' || amount <= 0) return;
+      if (this.state !== 'ok' || amount <= 0 || MG.Campaign?.isGuarding(this)) return;
       const isCrit = !!(opts && opts.crit);
       const chainDepth = (opts && opts.chainDepth) || 0;
       if (this._ck && MG.World.markDirty) MG.World.markDirty(this._ck);
@@ -761,14 +763,14 @@
       if (this.hp <= 0) this.collapse({ dirX: dx, dirY: dy, chainDepth, cause: kind });
     }
     ignite(chance) {
-      if (this.state !== 'ok') return;
+      if (this.state !== 'ok' || MG.Campaign?.isGuarding(this)) return;
       if (Math.random() < (chance ?? 0.3)) {
         this.burning = Math.min(1, this.burning + 0.35);
         this.burnTimer = Math.max(this.burnTimer, 8);
       }
     }
     collapse(opts) {
-      if (this.state !== 'ok') return;
+      if (this.state !== 'ok' || MG.Campaign?.isGuarding(this)) return;
       this.state = 'collapsing';
       this.damaged = true;
       this.colT = 0;
@@ -848,7 +850,7 @@
         this.block.bldAlive = Math.max(0, this.block.bldAlive - 1);
         if (this.block.bldAlive === 0) {
           this.block.cleared = true;
-          Score.counts.blk++;
+          if (!Score.countsLocked()) Score.counts.blk++;
           Score.add(200, null, this.block.cx, this.block.cy, 46, '街区夷平!');
           if (MG.addRage) MG.addRage(12);
         }
@@ -869,7 +871,7 @@
         MG.blast(this.x, this.y, 70, 195, 'boom', 120);
         MG.scareNearby(this.x, this.y, 260);
       } else if (this.tpl.landmark) {
-        Score.counts.landmark++;
+        if (!Score.countsLocked()) Score.counts.landmark++;
         const pts = this.tpl.pts || (this.tpl.kind === 'tvTower' ? 1600 : 1500);
         Score.add(pts, 'bld', this.x, this.y, Math.min(62, this.tpl.h * 0.6), this.tpl.label || '地标倒塌!');
         if (MG.addRage) MG.addRage(26);
@@ -1771,6 +1773,7 @@
       if (Math.random() < 0.35) MG.Audio.play('squeak');
     }
     update(dt) {
+      if (this.abductedBy) return;
       if (this.dead) return;
       const W = MG.World, m = W.monster, S = W.size;
       // 掉进地裂深坑动画：向裂口滑落并挣扎沉没！（裂缝已消失则立刻脱困，死亡时必须清空 fallingPit 防复用幽灵加分！）
@@ -1918,6 +1921,7 @@
       circleShadow(ctx, this.x + 1, this.y + 1, 1.6);
     }
     draw(ctx) {
+      if (this.abductedBy) return;
       const f = Math.floor(this.anim) & 1;
       if (this.fallingPit) {
         const p = Math.min(1, this.fallT / 0.52);

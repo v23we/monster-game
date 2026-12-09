@@ -91,7 +91,7 @@
   }
 
   function updateTimeline(realDt) {
-    if (!Game.timed || Game.settled) return;
+    if (!Game.timed || Game.settled || MG.Campaign?.isFreezingMainTimer()) return;
     const W = MG.World, m = W && W.monster;
     const OD = MG.OVERDRIVE || {};
     const odDur = Math.max(1, OD.duration ?? 15);
@@ -151,6 +151,7 @@
       Game.timeLeft = 0;
       Game.finishing = true;
       Game.finishWait = 0;
+      MG.Campaign?.reset();
       if (m) m.inputLocked = true;
       MG.Audio.setFire(false);
       MG.Audio.play('finish', 1.0);
@@ -165,7 +166,7 @@
 
   function startMode(mode, opts) {
     opts = opts || {};
-    const targetMode = (mode === 'daily' || mode === 'sandbox' || mode === 'overdrive') ? mode : 'overdrive';
+    const targetMode = (mode === 'daily' || mode === 'sandbox' || mode === 'story' || mode === 'overdrive') ? mode : 'overdrive';
     paused = false;
     MG.hitstop = 0;
     if (MG.UI && MG.UI.hideSettlement) MG.UI.hideSettlement();
@@ -196,12 +197,13 @@
 
     const OD = MG.OVERDRIVE || {};
     const tot = (opts.time && opts.time > 0) ? opts.time : (OD.totalTime || 180);
+    const untimed = targetMode === 'sandbox' || targetMode === 'story';
     Game.mode = targetMode;
-    Game.timed = targetMode !== 'sandbox';
+    Game.timed = !untimed;
     Game.totalTime = tot;
     Game.timeLeft = tot;
     Game.stage = 1;
-    Game.stageLabel = targetMode === 'sandbox' ? '自由沙盒' : '阶段 I · 城市预热';
+    Game.stageLabel = targetMode === 'story' ? '剧情战役' : targetMode === 'sandbox' ? '自由沙盒' : '阶段 I · 城市预热';
     Game.warned25 = tot <= (OD.duration ?? 15) + 10;
     Game.warnBannerT = 0;
     Game.overdriveTriggered = false;
@@ -217,17 +219,24 @@
     m.rage = 0;
     m.atomicT = 0; m.atomicBeam = null;
     m.stompCD = 0; m.tailCD = 0; m.punchCD = 0; m.roarCD = 0;
+    m.storyBow = 0;
     m.spawnDone = true;
-    m.roarT = 0.55;
+    m.roarT = targetMode === 'story' ? 0 : 0.55;
     MG.Cam.x = m.x; MG.Cam.y = m.y;
+
+    if (MG.Campaign) MG.Campaign.setupForMode(targetMode);
 
     playing = true;
     MG.Audio.unlock();
     MG.UI.showHUD();
-    MG.Particles.add(MG.PT.RING, m.x, m.y, 0, 0, 0, 0, 0.45, 6, 'rgba(143,246,255,');
-    MG.Particles.dustRing(m.x, m.y, 12, 22, 3);
-    MG.Cam.addShake(1.8);
-    MG.Audio.play('roar');
+    if (targetMode === 'story') {
+      MG.Particles.popup(m.x, m.y, 62, '前方广场发现巨型飞碟！靠近查看！', '#52ff9a', true);
+    } else {
+      MG.Particles.add(MG.PT.RING, m.x, m.y, 0, 0, 0, 0, 0.45, 6, 'rgba(143,246,255,');
+      MG.Particles.dustRing(m.x, m.y, 12, 22, 3);
+      MG.Cam.addShake(1.8);
+      MG.Audio.play('roar');
+    }
     if (targetMode === 'daily') {
       MG.Particles.popup(m.x, m.y, 64, `每日挑战 · ${Game.dailyDate}`, '#8ff6ff', true);
     }
@@ -252,6 +261,7 @@
     const m = MG.World.monster;
     m.spawnT = 0; m.spawnDone = false; // 新城市切片绽放登场（skill §3）
     MG.Cam.x = m.x; MG.Cam.y = m.y;
+    if (MG.Campaign) MG.Campaign.setupForMode(Game.mode);
     MG.Particles.popup(m.x, m.y, 60, '新城市已生成!', '#8ff6ff', true);
   }
 
@@ -324,11 +334,14 @@
       rebuild(((seed * 1664525 + 1013904223) >>> 0) || 1);
       return;
     }
-    if (!Game.finishing && (In.hit('KeyP') || In.hit('Escape'))) {
+    const campaign = MG.Campaign;
+    const briefingEscape = !paused && campaign?.stage === 'BRIEFING_CHOICE' && In.hit('Escape');
+    if (!Game.finishing && (In.hit('KeyP') || (In.hit('Escape') && !briefingEscape))) {
       paused = !paused;
       MG.Audio.setFire(false);
     }
     if (paused) return;
+    const storyUsesE = !Game.finishing && campaign?.handleInput(In);
 
     // 真实时间倒计时（不受顿帧/压哨慢动作影响！）
     updateTimeline(dt);
@@ -350,7 +363,7 @@
     let rotIn = 0;
     if (!Game.finishing) {
       if (In.down('KeyQ')) rotIn -= 1;
-      if (In.down('KeyE')) rotIn += 1;
+      if (In.down('KeyE') && !storyUsesE) rotIn += 1;
     }
     camVel += (rotIn * 1.9 - camVel) * Math.min(1, dt * 10);
     if (Math.abs(camVel) < 0.002 && rotIn === 0) camVel = 0;
@@ -414,11 +427,13 @@
 
     MG.Particles.update(simDt);
     MG.Score.update(simDt);
+    if (MG.Campaign && MG.Campaign.active) MG.Campaign.update(simDt);
 
-    // 相机跟随怪兽 + 轻微移动前瞻
+    // 相机跟随怪兽（剧情关键演出时平滑兼顾老长官/母舰镜头）
     const leadX = m.x + m.vx * 0.32 + Math.cos(m.heading) * (m.firing ? 18 : 6);
     const leadY = m.y + m.vy * 0.32 + Math.sin(m.heading) * (m.firing ? 18 : 6);
-    Cam.update(dt, leadX, leadY);
+    const storyCam = (MG.Campaign && MG.Campaign.active) ? MG.Campaign.getCameraTarget() : null;
+    Cam.update(dt, storyCam ? storyCam.x : leadX, storyCam ? storyCam.y : leadY);
   }
 
   function rebuildDGrid() {
@@ -435,12 +450,13 @@
     MG.Input.init(canvas);
     MG.Render.init(canvas);
     if (MG.Sky) MG.Sky.init();
+    MG.StoryComms.mount(document.getElementById('hud'));
     MG.UI.init(startMode);
 
     // URL 参数支持（便于调试/自动化测试）：?autostart=1&mode=overdrive|daily|sandbox&time=16&seed=123&zoom=3&theme=sunset&weather=storm&hour=5.9
     const qs = new URLSearchParams(window.location.search);
     const qMode = qs.get('mode');
-    if (qMode === 'daily' || qMode === 'sandbox' || qMode === 'overdrive') Game.mode = qMode;
+    if (qMode === 'daily' || qMode === 'sandbox' || qMode === 'story' || qMode === 'overdrive') Game.mode = qMode;
     if (Game.mode === 'daily') seed = MG.getDailyInfo().seed;
     else if (qs.has('seed')) seed = parseInt(qs.get('seed'), 10) || seed;
     const qTime = qs.has('time') ? parseFloat(qs.get('time')) : 0;

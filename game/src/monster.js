@@ -73,6 +73,7 @@
       this.lastSkill = null;
       this.skillChainT = 0;
       this.ghostAcc = 0;
+      this.storyBow = 0; // 剧情演出：俯身低头倾听老长官讲话 (0..1)
 
       // 动画相位与眨眼
       this.gaitPhase = 0;   // 0..2π 行走步态连续相位
@@ -173,7 +174,7 @@
     _noteSkillStart(act) {
       if (this.lastSkill && this.lastSkill !== act && this.skillChainT > 0 && this.isOverdrive() && MG.Score) {
         // 非取消路径但在紧凑窗口内连续切换不同技能也记入连携
-        MG.Score.counts.chain++;
+        if (!MG.Score.countsLocked()) MG.Score.counts.chain++;
       }
       this.lastSkill = act;
       this.skillChainT = 1.25;
@@ -288,6 +289,9 @@
         this.vPitch += 1.2;
       }
       MG.scareNearby(this.x, this.y, isSlam ? 190 : 155);
+      if (MG.Campaign && MG.Campaign.onPlayerAttack) {
+        if (MG.Campaign.onPlayerAttack('punch', hx, hy, rad + 6, (isSlam ? 95 : 58) * dmgMul, fx, fy)) hitAny = true;
+      }
       if (hitAny) {
         this.canCancel = true; // 有效命中确认 → 立即解锁后摇取消窗口！
         MG.Audio.play('punch', isSlam ? 1.0 : 0.78);
@@ -444,6 +448,9 @@
       const near = MG.World.dgrid.query(this.x - 180, this.y - 180, this.x + 180, this.y + 180);
       for (const o of near) if (o.isCar && o.state === 'drive') { o.curSpeed = 0; o.state = 'panic'; }
       MG.Particles.popup(this.x, this.y, 60, od ? 'OVERDRIVE ROAR!!' : 'ROAR!!', od ? '#ffcf5c' : '#8ff6ff', true);
+      if (MG.Campaign && MG.Campaign.onPlayerAttack) {
+        MG.Campaign.onPlayerAttack('roar', this.x, this.y, 170, 28, 0, 0);
+      }
       return true;
     }
     triggerBlink() { this.blinkT = 0.14; this.blinkCD = MG.rr(2.8, 5.2); }
@@ -673,7 +680,10 @@
           this.tailHit = true;
           const dmgMul = od ? (OD.damageMultiplier ?? 1.5) : 1;
           const shkMul = od ? (OD.shakeMul ?? 1.15) : 1;
-          const hits = MG.blast(this.x, this.y, od ? 48 : 44, 110 * dmgMul, 'tail', od ? 140 : 122);
+          let hits = MG.blast(this.x, this.y, od ? 48 : 44, 110 * dmgMul, 'tail', od ? 140 : 122);
+          if (MG.Campaign && MG.Campaign.onPlayerAttack) {
+            if (MG.Campaign.onPlayerAttack('tail', this.x, this.y, od ? 56 : 50, 115 * dmgMul, 0, 0)) hits++;
+          }
           if (hits > 0) this.canCancel = true; // 有效命中确认 → 立即解锁甩尾后摇取消！
           if (MG.spawnGroundFireRing) MG.spawnGroundFireRing(this.x, this.y, 13, od ? 48 : 44, 5.2);
           MG.Particles.dustRing(this.x, this.y, 18, 38, 3.5);
@@ -740,6 +750,9 @@
           const dmgMul = od ? (OD.damageMultiplier ?? 1.5) : 1;
           const shkMul = od ? (OD.shakeMul ?? 1.15) : 1;
           MG.blast(this.x, this.y, od ? 62 : 56, 145 * dmgMul, 'stomp', od ? 132 : 115);
+          if (MG.Campaign && MG.Campaign.onPlayerAttack) {
+            MG.Campaign.onPlayerAttack('stomp', this.x, this.y, od ? 70 : 62, 130 * dmgMul, 0, 0);
+          }
           const inWater = !!(W.isWater && W.isWater(this.x, this.y));
           if (inWater) {
             for (let i = 0; i < 34; i++) {
@@ -887,6 +900,9 @@
         tPitch += this.punchKind === 2 ? (p < 0.35 ? -0.14 : 0.26) : 0.14;
       }
       tPitch -= this.ramRecoil * 0.14;
+      if (this.storyBow > 0.01) {
+        tPitch = MG.lerp(tPitch, 0.38, this.storyBow);
+      }
       tPitch *= T.pitchAmp;
 
       // 目标左右摇摆/过弯侧倾 roll（弧度）
@@ -922,6 +938,9 @@
       else if (this.landT > 0) tSq = 1 - 0.18 * (this.landT / 0.2);
       else if (this.roarT > 0 && !firing) tSq = 1.09 + Math.sin(this.idleTime * 36) * 0.02;
       else if (firing) tSq = 0.98 + Math.sin(this.idleTime * 30) * 0.022;
+      if (this.storyBow > 0.01) {
+        tSq = MG.lerp(tSq, 0.78, this.storyBow);
+      }
       tSq = 1 + (tSq - 1) * T.squashAmp;
 
       [this.pitch, this.vPitch] = spring(this.pitch, this.vPitch, tPitch, 140, 14, dt);
@@ -952,7 +971,8 @@
       const od = this.isOverdrive();
       const speed = od ? 172 : 135;
       const flight = MG.clamp(aimDist / speed, 0.26, 0.85);
-      const baseVz = -(port.z - 4) / flight;
+      const targetZ = (MG.Campaign && MG.Campaign.aimFireZ) ? MG.Campaign.aimFireZ(port, dirA, aimDist) : 4;
+      const baseVz = (targetZ - port.z) / flight;
       this.fireAcc += dt * (od ? 185 : 135);
       while (this.fireAcc >= 1) {
         this.fireAcc -= 1;

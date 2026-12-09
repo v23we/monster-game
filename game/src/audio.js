@@ -225,9 +225,142 @@
             noise(0.65, 1600, 1.4, 0.2 * v, 'bandpass', 320);
             holdMs = 800;
             break;
+          case 'mumble': {
+            // 扎翻译针前的人类叽里咕噜卡通语调
+            const mf = MG.rr(240, 420);
+            tone('triangle', mf, mf * MG.rr(0.75, 1.35), 0.09, 0.11 * v);
+            tone('sine', mf * 1.5, mf * 1.1, 0.07, 0.06 * v);
+            holdMs = 95;
+            break;
+          }
+          case 'syringe':
+            // 脑波注射枪“噗呲”扎针 + 怪兽激灵电波接通音
+            noise(0.09, 2400, 1.8, 0.18 * v, 'bandpass', 700);
+            tone('sine', 280, 960, 0.22, 0.22 * v);
+            setTimeout(() => { if (ac && !muted) { tone('triangle', 880, 1320, 0.16, 0.16 * v); } }, 140);
+            holdMs = 360;
+            break;
+          case 'radio':
+            // 军用电台“滋啦—滴滴”接通播报音
+            noise(0.11, 1850, 2.2, 0.14 * v, 'bandpass', 1100);
+            tone('square', 1040, 1040, 0.055, 0.07 * v);
+            setTimeout(() => { if (ac && !muted) tone('square', 1320, 1320, 0.065, 0.07 * v); }, 70);
+            holdMs = 200;
+            break;
+          case 'tractor':
+            // UFO 牵引光束科幻嗡鸣
+            tone('sine', 260, 620, 0.45, 0.16 * v);
+            tone('triangle', 525, 310, 0.45, 0.11 * v);
+            holdMs = 460;
+            break;
+          case 'ufoLaser':
+            // 外星飞碟切割死光
+            tone('sawtooth', 980, 220, 0.24, 0.14 * v);
+            noise(0.20, 2200, 1.8, 0.12 * v, 'bandpass', 520);
+            holdMs = 240;
+            break;
+          case 'tankShot':
+            // 友军主战坦克开炮
+            tone('sine', 155, 42, 0.20, 0.18 * v);
+            noise(0.18, 640, 0.9, 0.16 * v, 'lowpass', 110);
+            holdMs = 200;
+            break;
+          case 'thankYou':
+            // 致敬合金弹头获救送箱子升调琶音
+            tone('triangle', 523, 659, 0.11, 0.15 * v);
+            setTimeout(() => { if (ac && !muted) tone('triangle', 784, 1046, 0.18, 0.16 * v); }, 95);
+            holdMs = 280;
+            break;
+          case 'alienPop':
+            // 踩扁独眼外星兵“噗叽”粘液爆音
+            tone('sine', 580, 170, 0.12, 0.15 * v);
+            tone('triangle', 240, 480, 0.09, 0.10 * v);
+            holdMs = 130;
+            break;
+          case 'eyeLaser':
+            // 独眼外星兵发射猩红激光束
+            tone('sawtooth', 1280, 340, 0.14, 0.10 * v);
+            holdMs = 140;
+            break;
         }
       } catch (_) {}
       setTimeout(() => { activeCount[name] = Math.max(0, (activeCount[name] || 1) - 1); }, holdMs);
+    },
+
+    // ================= 6 款可选 8-Bit 角色逐字说话音效（支持对话中一键实时试听切换！） =================
+    voiceIndex: 0,
+    voices: [
+      { id: 'fc_officer',  label: '1. FC 铁血军官' },
+      { id: 'rpg_deep',    label: '2. 复古浑厚大叔' },
+      { id: 'chibi_pop',   label: '3. 灵动气泡嘟噜' },
+      { id: 'gb_pulse',    label: '4. 掌机清脆脉冲' },
+      { id: 'codec_radio', label: '5. 军用无线电报' },
+      { id: 'arcade_arp',  label: '6. 街机双音芯片' },
+    ],
+    _lastVoiceMs: 0,
+    setVoice(idx) {
+      this.voiceIndex = ((idx % this.voices.length) + this.voices.length) % this.voices.length;
+      try { localStorage.setItem('mg_voice_idx', String(this.voiceIndex)); } catch (_) {}
+      return this.voices[this.voiceIndex];
+    },
+    initVoice() {
+      try {
+        const sv = parseInt(localStorage.getItem('mg_voice_idx') || '0', 10);
+        if (Number.isFinite(sv)) this.voiceIndex = MG.clamp(sv, 0, this.voices.length - 1);
+      } catch (_) {}
+    },
+    playVoiceBlip(charCode, speaker) {
+      if (muted) return;
+      const now = performance.now();
+      if (now - this._lastVoiceMs < 42) return;
+      if (!ensure() || ac.state === 'suspended') return;
+      this._lastVoiceMs = now;
+      const h = ((charCode || 65) * 2654435761 >>> 0) % 100 / 100;
+      const spkMul = speaker === 'mayor' ? 1.32 : speaker === 'soldier' ? 1.14 : 1.0;
+      const vid = this.voices[this.voiceIndex].id;
+      try {
+        if (vid === 'fc_officer') {
+          // 经典红白机方波军官顿挫音
+          const f = (148 + h * 68) * spkMul;
+          tone('square', f, f * 0.92, 0.046, 0.065);
+        } else if (vid === 'rpg_deep') {
+          // 传说之下风浑厚温暖低音
+          const f = (112 + h * 54) * spkMul;
+          tone('sawtooth', f, f * 0.88, 0.055, 0.055);
+          tone('triangle', f * 2, f * 1.85, 0.045, 0.05);
+        } else if (vid === 'chibi_pop') {
+          // 动森/星露谷风上扬元音气泡音
+          const f = (280 + h * 170) * spkMul;
+          tone('sine', f * 0.82, f * 1.24, 0.052, 0.085);
+          tone('triangle', f, f * 1.15, 0.04, 0.05);
+        } else if (vid === 'gb_pulse') {
+          // GameBoy 清脆高频 8-bit 脉冲字音
+          const f = (430 + h * 210) * spkMul;
+          tone('square', f, f * 1.08, 0.034, 0.052);
+        } else if (vid === 'codec_radio') {
+          // 战术对讲机电波码音 + 微噪
+          const f = (235 + h * 95) * spkMul;
+          tone('square', f, f * 0.96, 0.042, 0.05);
+          noise(0.036, 2100, 2.4, 0.04, 'bandpass', 1500);
+        } else {
+          // 街机双音微琶音芯片声
+          const f = (260 + h * 130) * spkMul;
+          tone('square', f, f, 0.024, 0.052);
+          setTimeout(() => { if (ac && !muted) tone('square', f * 1.26, f * 1.26, 0.026, 0.05); }, 22);
+        }
+      } catch (_) {}
+    },
+    previewVoice(idx) {
+      this.unlock();
+      const v = this.setVoice(idx);
+      const sample = [22823, 22359, 22836, 25910, 21040];
+      sample.forEach((code, k) => {
+        setTimeout(() => {
+          this._lastVoiceMs = 0;
+          this.playVoiceBlip(code, 'general');
+        }, k * 62);
+      });
+      return v;
     },
   };
 })(window.MG);

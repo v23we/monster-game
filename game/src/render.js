@@ -423,6 +423,7 @@
       if (W.slabs) for (let i = 0; i < W.slabs.length; i++) if (!W.slabs[i].gone) add(W.slabs[i]);
       for (const c of W.cars) if (!c.gone) add(c);
       for (const p of W.peds) if (!p.dead) add(p);
+      if (MG.Campaign) MG.Campaign.collectEntities(add);
       if (W.monster) add(W.monster);
       topoSort(items);
     },
@@ -467,11 +468,12 @@
         ctx.drawImage(W.ground, 0, 0);
       }
       if (th.onGround) { Cam.groundMatrix(ctx); th.onGround(ctx); }
-      // 地面像素方格裂坑与甩尾地面火环（绘制在地面之上、实体阴影之下）
-      if ((W.fissures && W.fissures.length) || (W.fireZones && W.fireZones.length)) {
+      // 地面像素方格裂坑、甩尾地面火环与剧情地面战术光环（绘制在地面之上、实体阴影之下）
+      if ((W.fissures && W.fissures.length) || (W.fireZones && W.fireZones.length) || (MG.Campaign && MG.Campaign.active)) {
         Cam.groundMatrix(ctx);
         if (W.fissures) for (let i = 0; i < W.fissures.length; i++) W.fissures[i].drawGround(ctx);
         if (W.fireZones) for (let i = 0; i < W.fireZones.length; i++) W.fireZones[i].drawGround(ctx);
+        if (MG.Campaign && MG.Campaign.active) MG.Campaign.drawGroundEffects(ctx);
       }
 
       // 阴影：单路径合并填充不叠暗；白底调试模式额外叠加柔和扩散微阴影
@@ -495,7 +497,7 @@
       // 物体：无环拓扑排序后整堆绘制
       const m = W.monster;
       if (m) m._drawn = false;
-      for (const e of this.items) e.draw(ctx);
+      for (const e of this.items) if (!e.campaignAircraft) e.draw(ctx);
 
       // 怪兽被高楼遮挡时的半透明剪影
       if (m && m._drawn && th.silhouetteAlpha > 0) {
@@ -542,8 +544,9 @@
         ctx.restore();
       }
 
-      // 超级原子吐息光束（置于粒子前/光晕层，耀眼青蓝白穿透能量束！）
+      // 超级原子吐息光束 & UFO 牵引光束/切割死光/防空曳光
       if (m && m.atomicT > 0) this.drawAtomicBeam(ctx, m);
+      if (MG.Campaign && MG.Campaign.active) MG.Campaign.drawAirEffects(ctx);
 
       MG.Particles.draw(ctx);
 
@@ -563,6 +566,8 @@
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       if (th.onOverlay) th.onOverlay(ctx);
+
+      MG.Campaign?.drawBrief(ctx, nowMs);
 
       // OVERDRIVE 激活瞬间短暂色差冲击（0.42s 轻微像素偏移脉冲）
       if (this.chromaT > 0) {

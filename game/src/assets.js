@@ -1823,6 +1823,222 @@
     return { strip: v.toStrip({ top: 0.2, side: 0.3, ao: 0.05, aoH: 1 }), radius: 10, h: 9 };
   }
 
+  // ================= 荒诞剧情战役专属体素资产（UFO / SV-001 坦克 / 白胡子老长官 / 市长 / 士兵 / 火星章鱼兵 / [R][F] 补给箱） =================
+  function buildUfo(w, h, isMother) {
+    const d = w, cx = (w - 1) * 0.5, cy = (d - 1) * 0.5;
+    const R = w * 0.47;
+    const v = new MG.Voxel(w, d, h);
+    const midZ = Math.floor(h * 0.44);
+    for (let z = 0; z < h; z++) {
+      for (let y = 0; y < d; y++) for (let x = 0; x < w; x++) {
+        const dx = x - cx, dy = y - cy;
+        const r = Math.hypot(dx, dy);
+        // 顶部透明玻璃穹顶座舱（内嵌小火星驾驶员剪影）
+        if (z > midZ + 2) {
+          const uz = (z - (midZ + 2)) / Math.max(1, h - 1 - (midZ + 2));
+          const domeR = R * 0.44 * Math.sqrt(Math.max(0, 1 - uz * uz * 0.92));
+          if (r <= domeR) {
+            if (isMother && r < 3.2 && uz < 0.62) v.set(x, y, z, E('#6aff8c'));
+            else v.set(x, y, z, r > domeR - 1.3 ? G('#9cf4ff') : G('#48bce8'));
+          }
+          continue;
+        }
+        // 飞碟圆盘主体（双锥弧形金属碟身 + 赤道荧光绿舷窗灯环 + 底舱牵引光束核心）
+        const dz = (z - midZ) / Math.max(1, midZ);
+        let prof;
+        if (Math.abs(z - midZ) <= 1) prof = R;
+        else if (z < midZ) prof = R * Math.sqrt(Math.max(0, 1 - dz * dz * 0.88));
+        else prof = R * (1 - (z - midZ) * 0.19);
+        if (r > prof) continue;
+        if (z <= 1 && r < R * 0.28) {
+          v.set(x, y, z, E(r < R * 0.16 ? '#c8ffe0' : '#3dff8b'));
+        } else if (z === midZ && r > prof - 2.1) {
+          const ang = Math.atan2(dy, dx);
+          const seg = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * (isMother ? 16 : 10));
+          v.set(x, y, z, (seg & 1) ? E('#4dff91') : C('#394057'));
+        } else if (z === midZ + 2 && Math.abs(r - R * 0.46) < 1.3) {
+          v.set(x, y, z, E('#a278ff'));
+        } else {
+          const ring = Math.abs(r - R * 0.68) < 1.2;
+          v.set(x, y, z, C(ring ? '#59617d' : (z > midZ ? '#8e99b8' : '#68718f')));
+        }
+      }
+    }
+    const shading = { top: 0.22, side: 0.28, ao: 0.08, aoH: 2 };
+    const dmg = v.clone();
+    dmg.map((val, x, y, z) => {
+      const mat = MG.matOf(val);
+      if (MG.hash(x, y, z, 31) < 0.08 && z >= midZ) return 0;
+      if (mat === 2) return E(MG.hash(x, y, z, 17) < 0.45 ? '#ff5533' : '#4dff91');
+      return C(MG.mixN(MG.rgbOf(val), 0x26202b, 0.42));
+    });
+    return { w, d, h, strip: v.toStrip(shading), damaged: dmg.toStrip(shading), radius: w * 0.46 };
+  }
+
+  function buildTank() {
+    // 合金弹头 SV-001 风呆萌短胖主战坦克（16×22×13，前方朝 +y）
+    const w = 16, d = 22, h = 13;
+    const v = new MG.Voxel(w, d, h);
+    // 左右厚实履带与负重轮
+    for (const [x0, x1] of [[0, 3], [12, 15]]) {
+      v.box(x0, 2, 0, x1, 18, 4, (x, y, z) => {
+        if ((z === 0 || z === 4) && (y === 2 || y === 18)) return undefined;
+        const wheel = z >= 1 && z <= 3 && (x === 0 || x === 15) && (y % 4 === 0);
+        return C(wheel ? '#697080' : (y + z) % 2 === 0 ? '#262932' : '#353946');
+      });
+    }
+    // 橄榄绿装甲车体
+    v.box(3, 3, 2, 12, 17, 6, (x, y, z) => {
+      if (z === 6 && y >= 15) return E(x <= 5 || x >= 10 ? '#fff3a1' : '#587840');
+      return C(z === 6 ? '#6b8f4e' : '#4f6d39');
+    });
+    // 圆润炮塔 + 金色联军星徽 + 舱盖
+    v.box(4, 5, 7, 11, 13, 10, (x, y, z) => {
+      if ((x === 4 || x === 11) && (y === 5 || y === 13)) return undefined;
+      if (z >= 8 && z <= 9 && (x === 4 || x === 11) && y >= 8 && y <= 10) return E('#ffd84d');
+      return C(z === 10 ? '#789e58' : '#587840');
+    });
+    v.box(6, 7, 11, 9, 10, 11, C('#425c30'));
+    // 粗短主炮管与制退器（指向 +y）
+    v.box(7, 14, 8, 8, 20, 9, C('#445e32'));
+    v.box(6, 20, 8, 9, 21, 9, C('#2f4022'));
+    const shading = { top: 0.22, side: 0.3, ao: 0.1, aoH: 2 };
+    const wreck = v.clone();
+    wreck.map((val) => C(MG.mixN(MG.rgbOf(val), 0x262129, 0.72)));
+    return { kind: 'tank', w, d, h, strip: v.toStrip(shading), wreck: wreck.toStrip(shading), radius: 11 };
+  }
+
+  function buildMayor() {
+    // 西装红领带市长（6×6×12，帧0=半空被吸挣扎定格，帧1=站立挥手）
+    const frames = [];
+    for (let f = 0; f < 2; f++) {
+      const v = new MG.Voxel(6, 6, 12);
+      const flail = f === 0;
+      v.box(2, 2, 0, 2, 2 + (flail ? 1 : 0), 3, C('#1d2742'));
+      v.box(3, 2, 0, 3, 2 - (flail ? 1 : 0), 3, C('#1d2742'));
+      v.box(2, 2, 4, 3, 3, 7, C('#283f73')); // 深蓝西装
+      v.set(2, 3, 6, C('#ffffff')); v.set(3, 3, 6, C('#ffffff'));
+      v.set(3, 3, 5, E('#ff3b3b')); v.set(3, 3, 4, E('#ff3b3b')); // 醒目红领带
+      v.set(2, 3, 7, E('#ffd34d')); // 市长金徽章
+      if (flail) {
+        // 双手高举在半空定格扑腾
+        v.box(1, 2, 6, 1, 2, 9, C('#283f73')); v.set(1, 2, 10, C('#ffcfb3'));
+        v.box(4, 3, 6, 4, 3, 9, C('#283f73')); v.set(4, 3, 10, C('#ffcfb3'));
+      } else {
+        v.box(1, 2, 4, 1, 2, 6, C('#283f73'));
+        v.box(4, 3, 6, 4, 3, 8, C('#283f73'));
+      }
+      v.box(2, 2, 8, 3, 3, 10, C('#ffcfb3'));
+      v.box(2, 2, 11, 3, 3, 11, C('#4a3b32'));
+      frames.push(v.toStrip({ top: 0.16, side: 0.22, ao: 0, aoH: 1 }));
+    }
+    return frames;
+  }
+
+  function buildGeneral() {
+    // 德高望重的白胡子老长官（6×6×13，军大衣披风 + 白胡子 + 金徽大檐军帽，帧1=举蓝色脑波注射枪）
+    const frames = [];
+    for (let f = 0; f < 2; f++) {
+      const v = new MG.Voxel(6, 6, 13);
+      v.box(2, 2, 0, 2, 2, 3, C('#26242b'));
+      v.box(3, 2, 0, 3, 2, 3, C('#26242b'));
+      v.box(1, 1, 2, 4, 1, 7, C('#364728')); // 披风后摆
+      v.box(2, 2, 4, 3, 3, 7, C('#4e6638')); // 将军礼服
+      v.set(1, 2, 7, E('#ffd34d')); v.set(4, 2, 7, E('#ffd34d')); // 金肩章
+      v.set(2, 3, 6, E('#ff4757')); v.set(3, 3, 6, E('#ffd34d')); // 勋章
+      v.box(1, 2, 4, 1, 2, 6, C('#4e6638'));
+      if (f === 1) {
+        // 右手前伸举起发光脑波注射枪（朝 +y）
+        v.box(4, 3, 6, 4, 4, 7, C('#4e6638'));
+        v.box(4, 4, 7, 4, 5, 7, E('#5ceeff'));
+      } else {
+        v.box(4, 2, 4, 4, 2, 6, C('#4e6638'));
+      }
+      v.box(2, 2, 8, 3, 3, 10, C('#f2c2a2'));
+      v.box(2, 3, 8, 3, 4, 9, C('#f5f7fc')); // 浓密白胡子！
+      v.box(1, 1, 11, 4, 4, 11, C('#3a4f2a')); // 大檐帽檐
+      v.box(2, 2, 12, 3, 3, 12, C('#4e6638'));
+      v.set(2, 3, 12, E('#ffd34d')); v.set(3, 3, 12, E('#ffd34d'));
+      frames.push(v.toStrip({ top: 0.16, side: 0.22, ao: 0, aoH: 1 }));
+    }
+    return frames;
+  }
+
+  function buildSoldier() {
+    // 联军钢盔步兵（4×4×10，两帧）
+    const frames = [];
+    for (let f = 0; f < 2; f++) {
+      const v = new MG.Voxel(4, 4, 10);
+      v.set(1, f ? 2 : 1, 0, C('#24242c')); v.set(2, f ? 1 : 2, 0, C('#24242c'));
+      v.box(1, 1, 1, 2, 1, 2, C('#3f542e'));
+      v.box(1, 1, 3, 2, 2, 5, C('#536e3d'));
+      v.box(3, 2, 4, 3, 3, 5, C('#2b303c')); // 小步枪/火箭筒
+      v.box(1, 1, 6, 2, 2, 7, C('#f2c19e'));
+      v.box(1, 1, 8, 2, 2, 9, C('#455e32')); // 钢盔
+      frames.push(v.toStrip({ top: 0.16, side: 0.22, ao: 0, aoH: 1 }));
+    }
+    return frames;
+  }
+
+  function buildMarsAlien() {
+    // 单眼触手外星生物（8×8×12，巨型发光独眼可射激光 + 4 条粗壮挥舞触手可抽打人类，两帧动态）
+    const frames = [];
+    for (let f = 0; f < 2; f++) {
+      const v = new MG.Voxel(8, 8, 12);
+      // 底部四条蠕动/抽打触手（帧 1 向前方 +y 大幅挥击抽人！）
+      const tips = f === 0
+        ? [[1, 1], [6, 1], [1, 6], [6, 6]]
+        : [[2, 0], [5, 0], [0, 7], [7, 7]];
+      for (const [tx, ty] of tips) {
+        v.box(tx, ty, 0, tx, ty, 1, C('#7e3ff2')); // 触手紫吸盘尖
+        const mx = Math.round((tx + 3.5) * 0.5), my = Math.round((ty + 3.5) * 0.5);
+        v.box(mx, my, 1, mx, my, 3, C('#2fae56'));
+      }
+      if (f === 1) {
+        // 前伸攻击触手鞭
+        v.box(2, 6, 2, 2, 7, 3, C('#9b5de5'));
+        v.box(5, 6, 2, 5, 7, 3, C('#9b5de5'));
+      }
+      // 躯干与球状大头
+      v.box(2, 2, 2, 5, 5, 4, C('#2b9e4e'));
+      v.ellipsoid(3.5, 3.5, 7.6, 3.2, 3.1, 3.4, (x, y, z) => {
+        const spot = MG.hash(x, y, z, 19) < 0.16;
+        return C(spot ? '#6c3bb8' : '#43d96b');
+      });
+      // 头顶单根外星生物角天线
+      v.set(3, 3, 11, C('#2b9e4e')); v.set(4, 3, 11, E('#ff3b6b'));
+      // 正面（+y）标志性巨型发光单眼（白黄巩膜环 + 猩红激光瞳孔）
+      v.box(2, 6, 6, 5, 6, 9, C('#fff6b3'));
+      v.box(3, 6, 7, 4, 7, 8, E(f === 1 ? '#ff1e56' : '#ff477e'));
+      v.set(3, 7, 8, E('#ffffff')); // 独眼高光点
+      frames.push(v.toStrip({ top: 0.2, side: 0.25, ao: 0.05, aoH: 1 }));
+    }
+    return frames;
+  }
+
+  function buildSupplyCrate(kind) {
+    // 合金弹头风 [R] 满怒气 / [F] 狂暴火焰 补给箱（10×10×9）
+    const v = new MG.Voxel(10, 10, 9);
+    const glow = kind === 'rage' ? '#66f7ff' : '#ff9f38';
+    v.box(0, 0, 0, 9, 9, 8, (x, y, z) => {
+      const edge = (x === 0 || x === 9 ? 1 : 0) + (y === 0 || y === 9 ? 1 : 0) + (z === 0 || z === 8 ? 1 : 0);
+      if (edge >= 2) return C('#6e451b');
+      if (z === 8) {
+        // 顶面像素字母 R / F
+        const lx = x - 3, ly = 6 - y;
+        if (lx >= 0 && lx <= 3 && ly >= 0 && ly <= 4) {
+          const onF = lx === 0 || ly === 4 || (ly === 2 && lx <= 2);
+          const onR = onF || (lx === 3 && (ly === 3 || ly <= 1)) || (lx === 2 && ly === 1);
+          if (kind === 'rage' ? onR : onF) return E(glow);
+        }
+        return C('#252a3d');
+      }
+      if ((x === 0 || x === 9 || y === 0 || y === 9) && z === 4) return E(glow);
+      return C((x + y + z) % 3 === 0 ? '#b87a35' : '#cf8c40');
+    });
+    return { kind, w: 10, d: 10, h: 9, strip: v.toStrip({ top: 0.2, side: 0.26, ao: 0.06, aoH: 1 }), radius: 6 };
+  }
+
   // ================= 总生成 =================
   MG.Assets = {
     ready: false,
@@ -1950,6 +2166,16 @@
         for (let i = 0; i < 12; i++) A.peds.push(person(H(PAL.shirts[i % PAL.shirts.length]), H(PAL.pants[i % 4]), H(PAL.skins[i % 3]), H(PAL.hairs[i % 5])));
         A.trees = [0, 1, 2, 3, 4, 5, 6].map(tree); // 0..3 常规/松树, 4..5 樱花, 6 沙漠棕榈
         A.lamp = lamp(); A.hydrant = hydrant(); A.fountain = fountain();
+      });
+      steps.push(() => {
+        A.ufoMother = buildUfo(48, 20, true);
+        A.ufoScout = buildUfo(26, 13, false);
+        A.tank = buildTank();
+        A.mayor = buildMayor();
+        A.general = buildGeneral();
+        A.soldier = buildSoldier();
+        A.marsAlien = buildMarsAlien();
+        A.crates = { rage: buildSupplyCrate('rage'), fire: buildSupplyCrate('fire') };
       });
       // 分帧执行，显示进度
       return new Promise((resolve) => {

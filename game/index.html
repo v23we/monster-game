@@ -5,13 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>怪兽暴走：像素都市 · Demo</title>
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/campaign.css">
 </head>
 <body>
 <canvas id="game"></canvas>
 
 <div id="hud" class="hidden">
   <div id="hud-left" class="panel">
-    <div class="name">GORO <span>巨兽</span></div>
+    <div class="name">GORO <span>巨兽</span> <em id="radio-tag" class="hidden">📡 联军电台已同步</em></div>
     <div class="bar"><label>火焰</label><div class="track"><div id="fire-bar" class="fill"></div></div></div>
     <div class="bar"><label>怒气</label><div class="track"><div id="rage-bar" class="fill rage"></div></div></div>
     <div class="skills">
@@ -39,8 +40,9 @@
   </div>
   <div id="od-banner" class="hidden"></div>
   <div id="combo"></div>
+
   <canvas id="minimap" width="140" height="140"></canvas>
-  <div id="help">WASD 移动 · Shift 冲撞 · 左键/J 左右挠击 · 右键/K 喷火 · F/L 甩尾 · 空格 跺脚裂地 · R 咆哮 · G/U 原子吐息 · T 昼夜 · Y 天气 · Q/E 旋转 · N 重建</div>
+  <div id="help">WASD 移动 · Shift 冲撞 · 左键/J 左右挠击 · 右键/K 喷火 · F/L 甩尾 · 空格 跺脚裂地 · R 咆哮 · G/U 原子吐息 · T 昼夜 · Y 天气 · Q/E 旋转 · 任务卡出现时 E 交互 · N 重建</div>
 </div>
 
 <div id="result-modal" class="hidden">
@@ -91,21 +93,25 @@
 <div id="screen">
   <div class="title">
     <h1>怪兽暴走</h1>
-    <h2>像素都市 · 180s 终极暴走 &amp; 自由沙盒</h2>
+    <h2>像素都市 · 180s 街机暴走 &amp; 荒诞支线</h2>
   </div>
   <p id="loading">正在生成像素素材…</p>
   <div id="mode-row" class="mode-row hidden">
     <button id="start" class="mode-btn primary" data-mode="overdrive" type="button">
       <span class="m-title">🔥 暴走模式 · 180s</span>
-      <span class="m-sub">最后 15 秒终极暴走 ×2.0 · 冲击最高分</span>
+      <span class="m-sub">含外星支线奇遇(冻结时间赢加成) · 最后15秒暴走</span>
     </button>
     <button id="start-daily" class="mode-btn daily" data-mode="daily" type="button">
       <span class="m-title">📅 每日挑战</span>
-      <span class="m-sub" id="daily-sub">今日统一城市 Seed · 同图公平冲榜</span>
+      <span class="m-sub" id="daily-sub">今日统一城市 Seed · 纯粹公平冲榜</span>
     </button>
     <button id="start-sandbox" class="mode-btn sandbox" data-mode="sandbox" type="button">
       <span class="m-title">🏙 自由沙盒</span>
-      <span class="m-sub">无时间限制 · 自由漫游无限拆城</span>
+      <span class="m-sub">无时间限制 · 自由漫游拆城与支线测试</span>
+    </button>
+    <button id="start-story" class="mode-btn story" type="button">
+      <span class="m-title">剧情试玩 · UFO 入侵</span>
+      <span class="m-sub">从第一章开始 · 靠近现场按 E 联系联军</span>
     </button>
   </div>
   <div class="keys">
@@ -147,6 +153,8 @@ window.addEventListener('unhandledrejection', function (e) {
 <script src="src/entities.js"></script>
 <script src="src/monster.js"></script>
 <script src="src/audio.js"></script>
+<script src="src/story_comms.js"></script>
+<script src="src/ufo_campaign.js"></script>
 <script src="src/ui.js"></script>
 <script src="src/main.js"></script>
 </body>

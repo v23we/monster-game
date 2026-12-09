@@ -1,0 +1,83 @@
+/* ---------- 硬核复古像素框通用基类（零圆角、双层像素阶梯边框与阴影） ---------- */
+.px-box {
+  border-radius: 0;
+  color: #e0eff3;
+  box-sizing: border-box;
+  background: #101624;
+  border: 3px solid #060810;
+  outline: 2px solid #52ff9a;
+  outline-offset: -5px;
+  box-shadow: 6px 6px 0 #060810;
+  font-family: "Consolas", "Microsoft YaHei", monospace;
+}
+
+/* 右上角对话与联军电台 */
+#comm-panel {
+  position: absolute; right: 12px; top: 116px; width: min(490px, calc(100vw - 32px));
+  padding: 10px 12px 11px; z-index: 34; pointer-events: auto;
+  background:
+    repeating-linear-gradient(0deg, rgba(92, 238, 255, .035) 0 2px, transparent 2px 4px),
+    #0d1422;
+  outline-color: #62efff;
+}
+.comm-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  border-bottom: 2px solid #1e3348; padding-bottom: 5px; margin-bottom: 8px; flex-wrap: wrap;
+}
+#comm-speaker { font-size: 12.5px; font-weight: 900; color: #52ff9a; letter-spacing: 1px; text-shadow: 1px 1px 0 #060810; }
+.voice-bar { display: flex; align-items: center; gap: 3px; }
+#comm-voice-lbl { font-size: 10px; color: #8ab4d6; margin-right: 3px; font-weight: 700; }
+.v-chip {
+  pointer-events: auto; font: inherit; font-size: 10.5px; font-weight: 900;
+  width: 19px; height: 19px; padding: 0; border-radius: 0;
+  border: 1px solid #2b4c66; background: #132033; color: #9cc4e4; cursor: pointer;
+}
+.v-chip:hover { background: #1e3552; color: #fff; }
+.v-chip.active { background: #52ff9a; color: #061c10; border-color: #060810; }
+
+.comm-main { display: flex; align-items: flex-start; gap: 11px; }
+.comm-avatar-wrap {
+  flex: 0 0 102px; width: 102px; height: 102px; padding: 3px;
+  background: #070b12; border: 2px solid #35667e; position: relative;
+}
+#comm-avatar {
+  width: 92px; height: 92px; display: block;
+  image-rendering: pixelated; image-rendering: crisp-edges;
+}
+.comm-body { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; min-height: 98px; }
+#comm-text {
+  font-size: 13.5px; font-weight: 700; line-height: 1.52; color: #f0f8ff;
+  min-height: 60px; letter-spacing: 0.3px;
+}
+.comm-next {
+  align-self: flex-end; margin-top: 6px; padding: 3px 0; border: 0; background: transparent;
+  font: inherit; font-size: 11.5px; font-weight: 900; color: #ffe066; text-align: right;
+  cursor: pointer; letter-spacing: 1px;
+}
+.comm-choices { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.px-btn {
+  pointer-events: auto; font: inherit; font-size: 12.5px; font-weight: 900;
+  padding: 6px 12px; border-radius: 0; border: 2px solid #060810;
+  box-shadow: 3px 3px 0 #060810; cursor: pointer; letter-spacing: 0.5px;
+}
+.px-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #060810; }
+.px-btn.yes { background: #52ff9a; color: #061c10; flex: 1.2; }
+.px-btn.yes:hover { background: #8affba; }
+.px-btn.no { background: #26334d; color: #d4e4ff; }
+.px-btn.no:hover { background: #36476b; }
+
+#timer-box.ufo { background: #0d2622; border-radius: 0;
+  border-color: #52ff9a; box-shadow: 4px 4px 0 #060810, 0 0 16px rgba(82, 255, 154, .4); }
+#timer-box.ufo #timer-stage { color: #8ff6ff; }
+#timer-box.ufo #timer-val { font-size: 20px; color: #59ff9c; }
+
+.mode-btn.story { background: #1c3e45; color: #d9fff3; }
+.mode-btn.story .m-sub { color: #b9e7d6; }
+#story-debug-hud #comm-panel { right: min(410px, 35vw); top: 16px; }
+@media (max-width: 620px) {
+  #comm-panel { top: 138px; }
+  .comm-avatar-wrap { flex-basis: 78px; width: 78px; height: 78px; }
+  #comm-avatar { width: 68px; height: 68px; }
+  .comm-body { min-height: 76px; }
+  #timer-box.ufo { top: 65px; }
+}
